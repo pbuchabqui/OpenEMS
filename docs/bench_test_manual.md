@@ -501,36 +501,14 @@ Medida em bancada: ainda não feita.
 - O sincronismo volta a cada vez.
 - O modo bancada cai (é só RAM), e o dashboard reflete isso pelo status bit 15.
 
-### T10 — Captura do MAP bruto por dente (`tools/map_capture.py`)
+### T10 — Ondulação do MAP no ADC (osciloscópio)
 
-Mede, com a ECU ligada a um motor ou a um estimulador, a ondulação de admissão que chega ao ADC.
-O comando `'M'` arma a captura no firmware (8 ciclos de 720°, a partir do dente 0 da fase A com sync pleno e
-came confirmada) e a página 0x0E, só leitura, devolve o cabeçalho e as amostras de 3 bytes (layout em
-`src/drv/map_capture.h`). A captura não mexe em saída nem em calibração; o custo na ISR do CKP é uma leitura de
-byte quando ociosa e um armazenamento de 3 bytes por dente quando armada.
-
-1. **Custo na ISR (sem motor).** Estimulador a 6000 rpm, sync pleno. `python3 -I tools/isr_diag.py --reset`, arme
-   com `python3 -I tools/map_capture.py capture --port … --out cap.bin` e, durante a captura, leia o `'k'` (T7b).
-   Compare `tooth_max` com e sem captura armada: a diferença é o custo do gancho. Ainda não medido.
-2. **Alinhamento do ADC (sem motor).** No `tools/stm32_bench`, `MAP 50` e `MAPRIP 30 70` (±3 kPa, pico a 70° do
-   gatilho) a 3000 rpm; `capture` e leia a fase da fundamental no relatório. A fase recuperada em ângulo de motor tem
-   de ser `70° + trigger_tooth0_engine_deg` (mod 180°); uma conversão atrasada de um dente aparece como +6°, e a
-   escrita do DAC na subida contra a captura na descida do CKP como uma fração disso (o analisador reproduz os dois
-   casos no `selftest`). Com `MAPRIP OFF` e `MAP` fixo, as amostras têm de ser constantes. A amostra de cada dente é
-   a última conversão do ADC disponível, disparada no máximo um dente antes. Ainda não medido.
-3. **Motor (primeira sessão).** Grade rpm × carga: marcha lenta, 1500, 2500, 3500, 4500 e 6000 rpm, cada um em
-   carga leve, média e plena (WOT só em dinamômetro), em regime. Uma captura por ponto com
-   `map_capture.py capture`. O relatório traz ondulação pico a pico, fundamental e 2º harmônico, fase do pico
-   dentro do evento, balanço por cilindro e a ondulação que sobra na saída do IIR do driver.
-4. **Regra de decisão, escrita antes dos dados.** Ligar `map_window_use_for_fuel` só se a ondulação residual após o
-   IIR passar de `RIPPLE_LIMIT_PCT` (3 % do MAP, ponto de partida) em mais da metade dos pontos de regime. Se
-   ligar, recalibrar o AE e o X-τ em seguida; o preditor continua fora do firmware. Sem essa evidência, o padrão
-   (IIR do driver + 0,1 kPa) fica.
-5. **Sem a captura.** Um osciloscópio em `MAP_MCU` (após o RC de 0,08 ms) com CKP no outro canal mostra a
-   ondulação, mas não valida o alinhamento do ADC por dente.
-
-O analisador é testado sem placa com `make map-capture-check` (capturas sintéticas no formato do firmware, com
-amplitude, fase, offset de gatilho e balanço por cilindro recuperados).
+Para decidir se vale ligar `map_window_use_for_fuel`, meça a ondulação de admissão com o motor em regime: um
+osciloscópio em `MAP_MCU` (depois do RC de 0,08 ms) e o CKP no outro canal, nos pontos de marcha lenta, 1500, 2500,
+3500, 4500 e 6000 rpm, em carga leve e média. Compare o pico a pico da ondulação, em % do MAP médio, com o que sobra
+depois do IIR do driver (12 amostras por volta, α = 3/10, τ de cerca de 17 ms a 800 rpm e 2,3 ms a 6000 rpm). Sem
+ondulação relevante, o padrão (IIR do driver + 0,1 kPa) fica. A captura do MAP bruto por dente, com analisador e
+pulsação sintética no `stm32_bench`, foi escrita e guardada na branch local `wip/map-capture`; não está no `main`.
 
 ---
 

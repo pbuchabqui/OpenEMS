@@ -1,6 +1,5 @@
 #include "hal/critical_section.h"
 #include "drv/sensors.h"
-#include "drv/map_capture.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -702,18 +701,11 @@ void sensors_on_tooth(const CkpSnapshot& snap) noexcept {
     // MAP em janela angular por cilindro (engine/map_window, via gancho) — gate barato
     // pelo enable antes de tocar no ADC; mesmo critério de recovery dos
     // canais rápidos (amostra de ADC em recuperação não entra na média).
-    const bool adc_ok = !ems::hal::adc_is_recovering() && !ems::hal::adc_recovery_failed();
-    const bool window_on = ems::drv::sensors_hook_map_window_enabled();
-    const bool capture_on = ems::drv::map_capture_active();
-    if (window_on || capture_on) {
+    if (ems::drv::sensors_hook_map_window_enabled() &&
+        !ems::hal::adc_is_recovering() && !ems::hal::adc_recovery_failed()) {
         const uint16_t raw =
             ems::hal::adc_primary_read(ems::hal::AdcPrimaryChannel::MAP);
-        if (window_on && adc_ok) {
-            ems::drv::sensors_hook_map_window_sample(snap, map_raw_to_bar_x1000(raw));
-        }
-        if (capture_on) {
-            ems::drv::map_capture_on_tooth(snap, raw, adc_ok);   // diagnóstico: grava até amostra inválida
-        }
+        ems::drv::sensors_hook_map_window_sample(snap, map_raw_to_bar_x1000(raw));
     }
 
     g_fast_sample_accum = static_cast<uint16_t>(

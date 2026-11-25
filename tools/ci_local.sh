@@ -15,7 +15,6 @@ make host-test-knock-hw WERROR="$WERROR"
 make precision-test
 make ini-check
 make datalog-check
-make map-capture-check
 make dash-check
 make firmware-rgt6 WERROR="$WERROR"
 make firmware-vgt6 WERROR="$WERROR"

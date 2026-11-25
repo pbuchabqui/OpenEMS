@@ -43,7 +43,6 @@
  *   PROFILE TAPER | PROFILE STOP
  *   DAC1 <0-4095> / DAC2 <0-4095>   código cru nos canais do DAC (calibração)
  *   DACS                            CR/MCR/SR/DHR/DOR do DAC1 (depuração)
- *   MAPRIP <kPa*10> <fase°>         pulsação de 180° no MAP, pico na fase (0-179°) do gatilho; MAPRIP OFF
  *   Scope: l e p w t s r ?
  *
  * ═══════════════════════════════════════════════════════════════════════════
@@ -208,18 +207,6 @@ static volatile uint32_t g_cmp_fall_t = 0;
 
 static void tim5_ovf_isr() { g_hi = g_hi + 1u; }
 
-static void dac_write_map(uint16_t code);
-
-// Pulsação síncrona ao CKP no MAP (comando MAPRIP): um pico por evento de admissão, a cada 180° do
-// ângulo do gatilho (30 dentes por evento; dente k do evento = ângulo 6·k). A ISR escreve o código do
-// DAC na subida de cada dente: base + g_rip_tab[dente % 30]. A tabela e a base são calculadas fora da
-// ISR; dentes, gap e volta (0/1) não mudam o índice porque 58 dentes por volta × 6° = 348° e o dente 0
-// da volta seguinte volta a 0° mod 180°.
-static constexpr uint8_t kRipSteps = 30;
-static volatile uint8_t  g_rip_on = 0;
-static volatile uint16_t g_rip_base = 0;
-static volatile int16_t  g_rip_tab[kRipSteps] = {};
-
 // ISR de CCR1: a borda `g_edge` acabou de ocorrer em t = CCR1.
 static void ckp_isr() {
     const uint32_t t   = TIM5->CCR1;
@@ -231,16 +218,7 @@ static void ckp_isr() {
 
     buf_push(ts, kCkpChan, lvl);
     if (rev == 0u && tooth == kCmpTooth) buf_push(ts + 1, kCmpChan, lvl);
-    if (lvl) {
-        g_tooth_cur = g_tooth_us;
-        if (e == 0u && rev == 0u) g_rev_count++;
-        if (g_rip_on) {
-            int32_t code = (int32_t)g_rip_base + g_rip_tab[tooth % kRipSteps];
-            if (code < 0) code = 0;
-            if (code > 4095) code = 4095;
-            dac_write_map((uint16_t)code);
-        }
-    }
+    if (lvl) { g_tooth_cur = g_tooth_us; if (e == 0u && rev == 0u) g_rev_count++; }
 
     const uint32_t T = g_tooth_cur;
     const uint32_t h = T / 2u;
@@ -452,8 +430,7 @@ static uint32_t temp_to_pwm(int16_t degc) {
 
 static void update_all_sensors() {
     SimState& s = g_sim;
-    g_rip_base = map_to_dac(s.map_kpa);
-    if (!g_rip_on) { dac_write_map(g_rip_base); }   // com a pulsação ligada a ISR do CKP escreve o DAC
+    dac_write_map(map_to_dac(s.map_kpa));
     dac_write_tps(tps_to_dac(s.tps_pct));
     pwm_write(0, temp_to_pwm(s.clt_degc));   // CLT
     pwm_write(1, temp_to_pwm(s.iat_degc));   // IAT
@@ -930,31 +907,6 @@ static void profile_tick() {
     }
 }
 
-// MAPRIP <amp kPa×10> <fase°>: pulsação cossenoidal de 180° no MAP, pico no ângulo `fase` (0-179°, ângulo do
-// gatilho). MAPRIP OFF desliga. Centrada no MAP atual (comando MAP): a amplitude é limitada para não sair do DAC.
-static void map_ripple_set(int amp_kpa_x10, int phase_deg) {
-    if (amp_kpa_x10 <= 0) {
-        g_rip_on = 0;
-        dac_write_map(map_to_dac(g_sim.map_kpa));
-        Serial.println("  [MAPRIP] desligado");
-        return;
-    }
-    const int32_t base = map_to_dac(g_sim.map_kpa);
-    int32_t amp = (int32_t)amp_kpa_x10 * 4095 / 3000;          // kPa×10 → código (300 kPa = 4095)
-    if (amp > base) amp = base;
-    if (amp > 4095 - base) amp = 4095 - base;
-    phase_deg = ((phase_deg % 180) + 180) % 180;
-    g_rip_on = 0;                                               // a ISR não lê a tabela enquanto muda
-    for (uint8_t k = 0; k < kRipSteps; ++k) {
-        const float a = 2.0f * 3.14159265f * (float)((int)k * 6 - phase_deg) / 180.0f;
-        g_rip_tab[k] = (int16_t)lroundf((float)amp * cosf(a));
-    }
-    g_rip_base = (uint16_t)base;
-    g_rip_on = 1;
-    Serial.printf("  [MAPRIP] +-%ld codigos (%.2f kPa), pico em %d graus do gatilho, base %ld\n", (long)amp,
-                  (double)amp * 300.0 / 4095.0, phase_deg, (long)base);
-}
-
 static void parse_text_cmd(const char* raw) {
     char buf[64];
     int  len = 0;
@@ -966,14 +918,6 @@ static void parse_text_cmd(const char* raw) {
     char cmd[16] = {};
     int  val = 0;
     const bool has_val = (sscanf(buf, "%15s %d", cmd, &val) >= 2);
-
-    if (strncmp(buf, "MAPRIP", 6) == 0) {
-        int amp = 0, ph = 0;
-        if (strstr(buf, "OFF") != nullptr) { map_ripple_set(0, 0); }
-        else if (sscanf(buf, "%*s %d %d", &amp, &ph) >= 1) { map_ripple_set(amp, ph); }
-        else { Serial.println("  MAPRIP <amp kPa*10> <fase 0-179> | MAPRIP OFF"); }
-        return;
-    }
 
     if (strncmp(buf, "PROFILE", 7) == 0) {
         if (strstr(buf, "STOP") != nullptr) { g_profile = kProfOff; Serial.println("  [PROFILE] parado"); }
