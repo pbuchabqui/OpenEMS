@@ -688,7 +688,7 @@ PAGE0_FIELDS = [
     # bytes 264-269: MAP janela angular por cilindro (FOME #610; era 246-251,
     # sobreposto ao 3º sinal CAN RX 240-251)
     ("map_window_enable",   264, 1, "B", 1.0),  # 0=off 1=medir
-    ("map_window_open_deg", 266, 1, "H", 1.0),  # ° ciclo 720 (slot0; +180°/slot)
+    ("map_window_open_deg", 266, 1, "H", 1.0),  # ° deslocamento (0-179) sobre o TDC de admissão
     ("map_window_len_deg",  268, 1, "H", 1.0),  # ° duração (10-180)
     # bytes 252-257: duty INJ + gates DFCO + knock morto
     ("inj_duty_max_pct",            252, 1, "B", 1.0),   # % (0=off)

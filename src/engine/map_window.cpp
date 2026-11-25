@@ -1,14 +1,15 @@
 #include "engine/map_window.h"
 #include "drv/sensors.h"
 #include "engine/calibration.h"
+#include "engine/engine_config.h"
 
 namespace ems::engine {
 
 namespace {
 
-constexpr uint8_t  kSlots        = 4u;
-constexpr uint16_t kSlotSpanDeg  = 180u;
+constexpr uint8_t  kSlots        = ems::engine::cfg::kCylinderCount;
 constexpr uint16_t kCycleDeg     = 720u;
+constexpr uint16_t kSlotSpanDeg  = kCycleDeg / kSlots;   // 180° em 4 cilindros
 constexpr uint16_t kDegPerTooth  = 6u;
 
 // Acumulador da janela activa (uma de cada vez — as janelas não se sobrepõem).
@@ -21,6 +22,7 @@ uint16_t g_slot_bar_x1000[kSlots] = {};
 int32_t  g_balance_x8[kSlots] = {};
 uint8_t  g_fresh_mask = 0u;   // bit k = slot k fechado neste ciclo
 uint32_t g_cycles = 0u;
+uint16_t g_latest_bar_x1000 = 0u;   // média da última janela fechada (qualquer slot)
 
 void close_active_window() noexcept {
     if (g_active_slot < 0) {
@@ -32,6 +34,7 @@ void close_active_window() noexcept {
         return;
     }
     g_slot_bar_x1000[slot] = static_cast<uint16_t>(g_acc / g_cnt);
+    g_latest_bar_x1000 = g_slot_bar_x1000[slot];
     g_fresh_mask = static_cast<uint8_t>(g_fresh_mask | (1u << slot));
     if (g_fresh_mask != 0x0Fu) {
         return;
@@ -66,13 +69,19 @@ void map_window_on_tooth(const ems::drv::CkpSnapshot& snap,
         map_window_reset();
         return;
     }
-    const uint16_t deg = static_cast<uint16_t>(
+    // Ângulo do dente no referencial do gatilho → referencial do motor, o mesmo do escalonador
+    // (ecu_sched_angle.cpp: ângulo de motor = ângulo do gatilho + trigger_tooth0_engine_deg).
+    const uint16_t deg_t = static_cast<uint16_t>(
         snap.tooth_index * kDegPerTooth + (snap.phase_A ? 0u : 360u));
-    uint16_t rel = static_cast<uint16_t>(deg + kCycleDeg - map_window_open_deg);
-    if (rel >= kCycleDeg) {
-        rel = static_cast<uint16_t>(rel - kCycleDeg);
-    }
-    const uint8_t  slot = static_cast<uint8_t>(rel / kSlotSpanDeg);
+    const uint16_t eng = static_cast<uint16_t>(
+        (deg_t + ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg) % kCycleDeg);
+    // A janela da posição p na ordem de disparo abre no TDC de admissão do cilindro dela
+    // (cyl_tdc_deg = p·180°, admissão 360° depois) mais o deslocamento calibrável
+    // (0-179°; o slot vira o cilindro físico via kFiringOrder).
+    const uint16_t shift = static_cast<uint16_t>(map_window_open_deg % kSlotSpanDeg);
+    const uint16_t base = static_cast<uint16_t>((360u + shift) % kCycleDeg);
+    const uint16_t rel = static_cast<uint16_t>((eng + kCycleDeg - base) % kCycleDeg);
+    const uint8_t  slot = ems::engine::cfg::kFiringOrder[rel / kSlotSpanDeg];
     const uint16_t off  = static_cast<uint16_t>(rel % kSlotSpanDeg);
     if (off < map_window_len_deg) {
         if (g_active_slot != static_cast<int8_t>(slot)) {
@@ -105,6 +114,10 @@ uint32_t map_window_cycles() noexcept {
     return g_cycles;
 }
 
+uint16_t map_window_latest_bar_x1000() noexcept {
+    return g_latest_bar_x1000;
+}
+
 uint16_t map_window_mean_bar_x1000() noexcept {
     uint32_t sum = 0u;
     for (uint8_t i = 0u; i < kSlots; ++i) {
@@ -119,6 +132,7 @@ void map_window_reset() noexcept {
     g_active_slot = -1;
     g_fresh_mask = 0u;
     g_cycles = 0u;
+    g_latest_bar_x1000 = 0u;
     for (uint8_t i = 0u; i < kSlots; ++i) {
         g_slot_bar_x1000[i] = 0u;
         g_balance_x8[i] = 0;

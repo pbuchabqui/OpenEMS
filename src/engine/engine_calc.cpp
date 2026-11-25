@@ -185,17 +185,12 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
     if (!full_sync) { fuel_decel_cut_reset(); }
 
     const bool map_fault = (sensors.fault_bits & kFaultBitMap) != 0u;
-    // MAP "sensor": por padrão o IIR ao vivo de sensors.cpp (suaviza
-    // no tempo, não sincronizado ao ângulo de admissão). Quando
-    // map_window_use_for_fuel=1 (opt-in separado, exige calibração
-    // prévia de open_deg/len_deg — ver AVISO em map_window.h) E sync
-    // pleno/cam confirmada NO INSTANTE ATUAL (não só quando a janela
-    // fechou — evita servir média congelada após perda de sync) E
-    // já há pelo menos 1 ciclo medido, usa a média das 4 janelas
-    // angulares por cilindro em vez do IIR — livre de ripple de
-    // pulso síncrono ao motor, ao custo de até ~1 ciclo de lag
-    // (aceitável: o map_estimator devolve o sensor com o sensor válido;
-    // a janela angular só entra quando o opt-in acima está ligado).
+    // MAP "sensor": por padrão o IIR ao vivo de sensors.cpp (suaviza no tempo, não
+    // sincronizado ao ângulo de admissão). Com map_window_use_for_fuel=1 (opt-in separado) E
+    // sync pleno/cam confirmada NO INSTANTE ATUAL (não só quando a janela fechou — evita servir
+    // média congelada após perda de sync) E já há pelo menos 1 ciclo medido, usa a última janela
+    // angular fechada (180° por cilindro, sem ondulação síncrona ao motor) no lugar do IIR, ao
+    // custo de mais atraso em transiente.
     // bar_x1000 == 0.1 kPa: keep the digit for the fuel multiply (see map_kpa_x10 below); the
     // whole-kPa value feeds the table lookups.
     uint16_t map_x10_raw = sensors.map_bar_x1000;
@@ -204,7 +199,7 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
         snap.state == ems::drv::SyncState::FULL_SYNC &&
         snap.cmp_confirms >= 2u &&
         map_window_cycles() > 0u) {
-        map_x10_raw = map_window_mean_bar_x1000();
+        map_x10_raw = map_window_latest_bar_x1000();
     }
     const uint16_t map_x10_sensor = clamp_u16(map_x10_raw,
         static_cast<uint16_t>(kMapMinBarX100 * 10u), static_cast<uint16_t>(kMapMaxBarX100 * 10u));

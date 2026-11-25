@@ -213,8 +213,8 @@ uint16_t decel_cut_ramp_ms           = 0u;  // 0 = soft ramp off (NVM blank)
 uint8_t knock_dead_min_p2p = 0u;   // 0 = detecção de sensor morto desligada
 
 uint8_t  map_window_enable   = 0u;    // 0 = desligado
-uint16_t map_window_open_deg = 0u;    // slot 0 abre no dente 0 (pós-gap)
-uint16_t map_window_len_deg  = 90u;   // meia fase de admissão
+uint16_t map_window_open_deg = 0u;    // deslocamento (0-179°) sobre o TDC de admissão de cada cilindro
+uint16_t map_window_len_deg  = 180u;  // evento de admissão inteiro (cancela a ondulação)
 uint8_t  map_window_use_for_fuel = 0u;  // 0 = desligado — ver AVISO em map_window.h
 
 uint16_t boost_target_bar_x1000[7][8] = {

@@ -315,6 +315,7 @@ void test_map_window_angular(void) {
     using ems::engine::map_window_cycles;
     using ems::engine::map_window_reset;
     using ems::engine::map_window_mean_bar_x1000;
+    using ems::engine::map_window_latest_bar_x1000;
 
     map_window_reset();
     ems::drv::CkpSnapshot s{};
@@ -330,42 +331,50 @@ void test_map_window_angular(void) {
     CHECK_EQ(map_window_slot_bar_x1000(0u), 0u, "enable=0: slot vazio");
     CHECK_EQ(map_window_mean_bar_x1000(), 0u, "enable=0: média de slots vazios = 0");
 
-    // 8 ciclos de 720° com MAP distinto por quadrante de 180°:
-    // 500 / 520 / 480 / 500 → média 500, desvios 0 / +20 / -20 / 0.
+    // 8 ciclos de 720° com MAP distinto por cilindro. Com trigger_tooth0_engine_deg=0 e
+    // open_deg=0, a janela do cilindro c é [cyl_tdc_deg(c)+360, +180) em ângulo de motor:
+    // ordem de disparo {0,2,3,1} → cil 0: 360-540, cil 2: 540-720, cil 3: 0-180, cil 1: 180-360.
+    // MAP: cil0 500, cil1 520, cil2 480, cil3 500 → média 500, desvios 0 / +20 / -20 / 0.
     ems::engine::map_window_enable   = 1u;
     ems::engine::map_window_open_deg = 0u;
-    ems::engine::map_window_len_deg  = 90u;
+    ems::engine::map_window_len_deg  = 180u;
+    ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg = 0u;
+    auto map_of_angle = [](uint16_t eng) -> uint16_t {
+        const uint16_t q = static_cast<uint16_t>(eng / 180u);   // 0:cil3 1:cil1 2:cil0 3:cil2
+        return (q == 1u) ? 520u : (q == 3u) ? 480u : 500u;
+    };
     for (uint8_t cycle = 0u; cycle < 8u; ++cycle) {
         for (uint8_t rev = 0u; rev < 2u; ++rev) {
             s.phase_A = (rev == 0u);
             for (uint16_t t = 0u; t < 58u; ++t) {
                 s.tooth_index = t;
-                const uint16_t deg  = static_cast<uint16_t>(t * 6u + (rev ? 360u : 0u));
-                const uint8_t  quad = static_cast<uint8_t>(deg / 180u);
-                const uint16_t map  = (quad == 1u) ? 520u : (quad == 2u) ? 480u : 500u;
-                map_window_on_tooth(s, map);
+                const uint16_t deg = static_cast<uint16_t>(t * 6u + (rev ? 360u : 0u));
+                map_window_on_tooth(s, map_of_angle(deg));
             }
         }
     }
-    CHECK_EQ(map_window_cycles(), 8u, "8 ciclos completos (4 janelas cada)");
-    CHECK_EQ(map_window_slot_bar_x1000(0u), 500u, "slot 0 média = 500");
-    CHECK_EQ(map_window_slot_bar_x1000(1u), 520u, "slot 1 média = 520");
-    CHECK_EQ(map_window_slot_bar_x1000(2u), 480u, "slot 2 média = 480");
-    CHECK_EQ(map_window_slot_bar_x1000(3u), 500u, "slot 3 média = 500");
+    // Janelas adjacentes (180°): cada uma fecha quando a seguinte abre, então a última do
+    // 8º ciclo ainda está aberta → 31 fechamentos = 7 ciclos completos.
+    CHECK_EQ(map_window_cycles(), 7u, "7 ciclos completos (a janela aberta ainda não fechou)");
+    CHECK_EQ(map_window_slot_bar_x1000(0u), 500u, "cil 0 média = 500");
+    CHECK_EQ(map_window_slot_bar_x1000(1u), 520u, "cil 1 média = 520");
+    CHECK_EQ(map_window_slot_bar_x1000(2u), 480u, "cil 2 média = 480");
+    CHECK_EQ(map_window_slot_bar_x1000(3u), 500u, "cil 3 média = 500");
     CHECK_EQ(map_window_mean_bar_x1000(), 500u,
              "média dos 4 slots (500+520+480+500)/4 = 500");
+    CHECK_TRUE(map_window_latest_bar_x1000() != 0u, "última janela fechada disponível");
     // EMA α=1/8 a partir de 0: após 8 ciclos ≈ dev × 0,66.
     CHECK_TRUE(map_window_balance_x1000(1u) >= 10 && map_window_balance_x1000(1u) <= 20,
-               "balance slot 1 → +20 (EMA parcial)");
+               "balance cil 1 → +20 (EMA parcial)");
     CHECK_TRUE(map_window_balance_x1000(2u) <= -10 && map_window_balance_x1000(2u) >= -20,
-               "balance slot 2 → -20 (EMA parcial)");
+               "balance cil 2 → -20 (EMA parcial)");
     CHECK_TRUE(map_window_balance_x1000(0u) >= -1 && map_window_balance_x1000(0u) <= 1,
-               "balance slot 0 ≈ 0");
+               "balance cil 0 ≈ 0");
 
     // Perda de fase de came: média deixa de ser viva (cycles=0) para o
     // fuel path não servir MAP de pré-dropout no re-lock.
     s.phase_A = true;
-    s.tooth_index = 2u;          // dentro da janela do slot 0
+    s.tooth_index = 2u;          // dentro de uma janela
     map_window_on_tooth(s, 900u);
     s.cmp_confirms = 1u;         // fase deixou de estar confirmada
     map_window_on_tooth(s, 900u);
@@ -385,8 +394,85 @@ void test_map_window_angular(void) {
             map_window_on_tooth(s, 500u);
         }
     }
-    CHECK_EQ(map_window_cycles(), 1u, "após 720° fresco: um ciclo vivo");
+    CHECK_EQ(map_window_cycles(), 0u, "720° fresco: a 4ª janela ainda está aberta");
+    s.phase_A = true;
+    s.tooth_index = 0u;
+    map_window_on_tooth(s, 500u);        // abre a janela seguinte e fecha a 4ª
+    CHECK_EQ(map_window_cycles(), 1u, "após 720° fresco + 1 dente: um ciclo vivo");
     CHECK_EQ(map_window_mean_bar_x1000(), 500u, "média do ciclo novo");
+
+    // ── Qualquer motor 4 cilindros: sem calibração de open_deg ─────────────────────────────
+    // (a) Ondulação síncrona de 180° (um pico por evento de admissão), em qualquer fase e com
+    //     qualquer offset do gatilho: a janela de 180° a cancela, salvo o gap do 60-2 (12° sem
+    //     amostra: no máx. ~7 % da amplitude) e o arredondamento.
+    {
+        const uint16_t trigs[] = {0u, 84u, 311u, 636u};
+        const double phases[] = {0.0, 45.0, 90.0, 135.0};
+        const double amp = 40.0;       // bar×1000 (4 kPa) de pico
+        double worst = 0.0;
+        for (uint16_t trig : trigs) {
+            for (double ph : phases) {
+                map_window_reset();
+                ems::engine::map_window_enable   = 1u;
+                ems::engine::map_window_open_deg = 0u;
+                ems::engine::map_window_len_deg  = 180u;
+                ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg = trig;
+                for (uint8_t cycle = 0u; cycle < 4u; ++cycle) {
+                    for (uint8_t rev = 0u; rev < 2u; ++rev) {
+                        s.phase_A = (rev == 0u);
+                        for (uint16_t t = 0u; t < 58u; ++t) {
+                            s.tooth_index = t;
+                            const uint16_t eng = static_cast<uint16_t>(
+                                (t * 6u + (rev ? 360u : 0u) + trig) % 720u);
+                            const double v = 500.0 + amp * std::sin(2.0 * 3.14159265358979 *
+                                                                     (eng + ph) / 180.0);
+                            map_window_on_tooth(s, static_cast<uint16_t>(std::lround(v)));
+                        }
+                    }
+                }
+                for (uint8_t c = 0u; c < 4u; ++c) {
+                    worst = std::max(worst, std::fabs(static_cast<double>(map_window_slot_bar_x1000(c)) - 500.0));
+                }
+            }
+        }
+        CHECK_TRUE(worst <= 0.08 * amp + 1.0,
+                   "janela 180°: ondulação de 180° cancelada com qualquer offset de gatilho e fase");
+    }
+    // (b) O slot segue o cilindro (não o ângulo do gatilho): um valor distinto por cilindro na
+    //     janela de admissão dele, com dois offsets de gatilho e janela mais curta que 180°.
+    {
+        const uint16_t trigs[] = {0u, 636u};
+        for (uint16_t trig : trigs) {
+            map_window_reset();
+            ems::engine::map_window_enable   = 1u;
+            ems::engine::map_window_open_deg = 0u;
+            ems::engine::map_window_len_deg  = 90u;
+            ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg = trig;
+            for (uint8_t cycle = 0u; cycle < 3u; ++cycle) {
+                for (uint8_t rev = 0u; rev < 2u; ++rev) {
+                    s.phase_A = (rev == 0u);
+                    for (uint16_t t = 0u; t < 58u; ++t) {
+                        s.tooth_index = t;
+                        const uint16_t eng = static_cast<uint16_t>(
+                            (t * 6u + (rev ? 360u : 0u) + trig) % 720u);
+                        uint16_t v = 0u;
+                        for (uint8_t c = 0u; c < 4u; ++c) {
+                            const uint16_t start = static_cast<uint16_t>(
+                                (ems::engine::cfg::cyl_tdc_deg(c) + 360u) % 720u);
+                            if (((eng + 720u - start) % 720u) < 180u) { v = static_cast<uint16_t>(400u + 40u * c); }
+                        }
+                        map_window_on_tooth(s, v);
+                    }
+                }
+            }
+            bool ok = true;
+            for (uint8_t c = 0u; c < 4u; ++c) {
+                ok = ok && (map_window_slot_bar_x1000(c) == 400u + 40u * c);
+            }
+            CHECK_TRUE(ok, trig == 0u ? "slot = cilindro (gatilho 0°)" : "slot = cilindro (gatilho 636°)");
+        }
+    }
+    ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg = ems::engine::cfg::kTriggerTooth0EngineDeg;
 
     ems::engine::map_window_enable = 0u;  // isolamento entre testes
     map_window_reset();
