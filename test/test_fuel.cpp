@@ -219,7 +219,7 @@ void test_fuel_default_fast(void) {
     fuel_set_baro_bar_x100(101u);  // 1010 mbar reference
     const uint32_t pw = calc_fuel_pw_us_default_fast(
         80u,    // ve
-        100u,   // map_bar_x100
+        1000u,  // map_kpa_x10
         256u,   // iat_density_q8 (neutral, 25°C reference)
         1000u,  // lambda_target_x1000 (stoich)
         0,      // trim_pct_x10
@@ -230,31 +230,41 @@ void test_fuel_default_fast(void) {
     CHECK_TRUE(pw > 0u, "calc_fuel_pw_us_default_fast > 0 for valid inputs");
 
     // VE=0 → 0
-    CHECK_EQ(calc_fuel_pw_us_default_fast(0u, 100u, 256u, 1000u, 0, 256u, 256u, 0u), 0u,
+    CHECK_EQ(calc_fuel_pw_us_default_fast(0u, 1000u, 256u, 1000u, 0, 256u, 256u, 0u), 0u,
              "ve=0 → pw=0");
 
     // lambda out of range → 0
-    CHECK_EQ(calc_fuel_pw_us_default_fast(80u, 100u, 256u, 600u, 0, 256u, 256u, 0u), 0u,
+    CHECK_EQ(calc_fuel_pw_us_default_fast(80u, 1000u, 256u, 600u, 0, 256u, 256u, 0u), 0u,
              "lambda<650 → pw=0");
+
+    // MAP resolution is 0.1 kPa: 35.5 kPa sits between 35.0 and 36.0 and scales PW linearly.
+    {
+        const uint32_t p350 = calc_fuel_pw_us_default_fast(80u, 350u, 256u, 1000u, 0, 256u, 256u, 0u);
+        const uint32_t p355 = calc_fuel_pw_us_default_fast(80u, 355u, 256u, 1000u, 0, 256u, 256u, 0u);
+        const uint32_t p360 = calc_fuel_pw_us_default_fast(80u, 360u, 256u, 1000u, 0, 256u, 256u, 0u);
+        CHECK_TRUE(p350 < p355 && p355 < p360, "PW is monotonic at 0.1 kPa steps");
+        CHECK_TRUE(p355 >= p350 + (p360 - p350) / 2u - 1u && p355 <= p350 + (p360 - p350) / 2u + 1u,
+                   "35.5 kPa is the midpoint of 35.0 and 36.0 kPa");
+    }
 
     // Barometric pressure does not change cylinder air at a given MAP
     // (speed-density): the old MAP/baro term added 44 % fuel at 0.70 bar.
     // Physics oracle: test_fuel_physics_altitude_and_limits.
     fuel_set_baro_bar_x100(101u);
-    const uint32_t pw_sea   = calc_fuel_pw_us_default_fast(80u, 100u, 256u, 1000u, 0, 256u, 256u, 0u);
+    const uint32_t pw_sea   = calc_fuel_pw_us_default_fast(80u, 1000u, 256u, 1000u, 0, 256u, 256u, 0u);
     fuel_set_baro_bar_x100(70u);
-    const uint32_t pw_alt   = calc_fuel_pw_us_default_fast(80u, 100u, 256u, 1000u, 0, 256u, 256u, 0u);
+    const uint32_t pw_alt   = calc_fuel_pw_us_default_fast(80u, 1000u, 256u, 1000u, 0, 256u, 256u, 0u);
     CHECK_EQ(pw_alt, pw_sea, "baro does not scale speed-density fuel at a given MAP");
     fuel_set_baro_bar_x100(101u);  // restore
 
     // iat_density_q8 must actually scale PW (not only corr_iat_density_q8
     // in isolation). dead_time=0 so the ratio is a pure Q8 multiply.
     const uint32_t pw_d256 = calc_fuel_pw_us_default_fast(
-        80u, 100u, 256u, 1000u, 0, 256u, 256u, 0u);
+        80u, 1000u, 256u, 1000u, 0, 256u, 256u, 0u);
     const uint32_t pw_d194 = calc_fuel_pw_us_default_fast(
-        80u, 100u, 194u, 1000u, 0, 256u, 256u, 0u);
+        80u, 1000u, 194u, 1000u, 0, 256u, 256u, 0u);
     const uint32_t pw_d301 = calc_fuel_pw_us_default_fast(
-        80u, 100u, 301u, 1000u, 0, 256u, 256u, 0u);
+        80u, 1000u, 301u, 1000u, 0, 256u, 256u, 0u);
     CHECK_TRUE(pw_d256 > 0u, "dens 256: PW > 0");
     const uint32_t r194 = (pw_d194 * 256u) / pw_d256;
     const uint32_t r301 = (pw_d301 * 256u) / pw_d256;

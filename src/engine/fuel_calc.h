@@ -56,8 +56,10 @@ uint32_t inj_cycle_pw_us(uint32_t flow_us, uint16_t dead_time_us,
 // One opening so the squirts sum to inj_cycle_pw_us (pin width).
 uint32_t inj_pulse_pw_us(uint32_t flow_us, uint16_t dead_time_us,
                          uint8_t squirts) noexcept;
+// map_kpa_x10: MAP in 0.1 kPa (the sensor's own resolution; 1 kPa steps were 5-7 % of pulse at
+// 15-20 kPa). Table lookups elsewhere stay in whole kPa.
 uint32_t calc_fuel_pw_us_default_fast(uint8_t ve,
-                                      uint16_t map_bar_x100,
+                                      uint16_t map_kpa_x10,
                                       uint16_t iat_density_q8,
                                       uint16_t lambda_target_x1000,
                                       int16_t trim_pct_x10,

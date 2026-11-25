@@ -32,10 +32,6 @@ uint8_t g_tps_history_pos = 0u;
 // Tempo monotónico do ring (não static-local — resetável em init).
 uint32_t g_tps_time_ms = 0u;
 
-// Ganhos do filtro complementar (Q8)
-uint8_t g_steady_gain_q8 = 200u;   // 0.78 (78% sensor, 22% modelo em regime)
-uint8_t g_transient_gain_q8 = 64u; // 0.25 (25% sensor, 75% modelo em transiente)
-
 // Acumulador fracionário (Q8) do incremento de MAP previsto pelo modelo. A um
 // período de loop de poucos ms, o incremento físico é frequentemente < 1
 // unidade de bar_x100 — sem carry, o truncamento inteiro perde-o todos os
@@ -190,8 +186,6 @@ void map_estimator_init() noexcept {
     g_tps_time_ms = 0u;
     g_map_delta_remainder_q8 = 0;
 
-    g_steady_gain_q8 = 200u;
-    g_transient_gain_q8 = 64u;
     g_displacement_cc = ems::engine::cfg::g_eng_cfg.displacement_cc;
     if (g_displacement_cc < 200u) { g_displacement_cc = ems::engine::cfg::kDisplacementCc; }
 }
@@ -226,22 +220,11 @@ uint16_t map_estimator_update(uint16_t map_sensor_bar_x100,
     g_map_state.tpsdot_x10 = calculate_tpsdot();
     g_map_state.transient_strength = detect_transient_strength(g_map_state.tpsdot_x10);
     
-    // Seleciona ganho baseado em força do transiente. Steady state: the sensor
-    // IS the answer (the uncalibrated manifold model only helps in transients;
-    // blending it in steady state pulled the estimate toward its own
-    // equilibrium, e.g. 1 kPa low under boost).
-    uint16_t gain_q8 = (g_map_state.transient_strength == 0u) ? 256u : g_steady_gain_q8;
-    if (!sensor_ok) {
-        gain_q8 = 0u;  // Sensor inválido: saída = modelo puro (0% sensor)
-    } else if (g_map_state.transient_strength >= 3u) {
-        gain_q8 = g_transient_gain_q8;  // Heavy transient: confia mais no modelo
-    } else if (g_map_state.transient_strength >= 2u) {
-        // Medium transient: blend entre gains
-        gain_q8 = static_cast<uint16_t>(
-            (static_cast<uint16_t>(g_steady_gain_q8) +
-             static_cast<uint16_t>(g_transient_gain_q8)) >> 1u);
-    }
-    
+    // Sensor válido: a saída é o sensor. O modelo não é calibrado para o motor; contra a planta
+    // do coletor (test/sim/precision_manifold.cpp) misturá-lo em transiente dava erro 1,5-2,2x
+    // maior que o sensor cru. O modelo só assume com o sensor inválido (gain 0 → modelo puro).
+    const uint16_t gain_q8 = sensor_ok ? 256u : 0u;
+
     // Modelo termodinâmico de continuidade: dP/dt ∝ (fluxo_admissão - fluxo_motor) / VolumeColetor
     // Baro from fuel barometric compensation (key-on MAP / cal).
     const uint16_t baro = fuel_get_baro_bar_x100();
@@ -288,16 +271,10 @@ uint16_t map_estimator_update(uint16_t map_sensor_bar_x100,
     g_map_state.map_estimated_bar_x100 = clamp_u16(
         static_cast<uint16_t>(map_filtered), 10u, 300u);
 
-    // Mode labels (for telemetry): steady = pure sensor; transient = blend.
-    // Do not overwrite model_only (2) set when sensor_ok is false.
+    // Mode label (telemetry): 0 = sensor, 2 = model only (set above when the sensor is invalid).
     if (sensor_ok) {
-        if (g_map_state.transient_strength == 0u) {
-            g_map_state.estimator_mode = 0u;  // steady blend (sensor-weighted)
-        } else {
-            g_map_state.estimator_mode = 1u;  // transient blend (model-weighted)
-        }
+        g_map_state.estimator_mode = 0u;
     }
-    // else: already set estimator_mode = 2 (model_only) above
 
     return g_map_state.map_estimated_bar_x100;
 }
@@ -316,12 +293,6 @@ bool map_is_transient() noexcept {
 
 MapEstimatorState map_estimator_get_state() noexcept {
     return g_map_state;
-}
-
-void map_estimator_set_gains(uint8_t steady_gain_q8,
-                             uint8_t transient_gain_q8) noexcept {
-    g_steady_gain_q8 = clamp_u16(steady_gain_q8, 64u, 240u);
-    g_transient_gain_q8 = clamp_u16(transient_gain_q8, 16u, 128u);
 }
 
 void map_estimator_set_model_params(const ManifoldModelParams& params) noexcept {

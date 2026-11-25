@@ -9,7 +9,7 @@ struct MapEstimatorState {
     uint16_t map_estimated_bar_x100;      // MAP estimado/filtrado
     uint16_t map_sensor_bar_x100;         // MAP lido do sensor
     int16_t tpsdot_x10;              // Derivada do TPS (%/s)
-    uint8_t estimator_mode;          // 0=sensor_only, 1=fusion, 2=model_only
+    uint8_t estimator_mode;          // 0=sensor_only, 2=model_only
     uint8_t transient_strength;      // 0=steady, 1=light, 2=medium, 3=heavy
 };
 
@@ -24,9 +24,9 @@ struct ManifoldModelParams {
 };
 
 // Atualiza estimativa de MAP com sensor fusion
-// Combina leitura física do sensor + modelo termodinâmico de continuidade
-// (fluxo de admissão - bombeamento do motor), compensado por IAT.
-// sensor_valid=false (MAP fault / open) → model-only; não confiar em fallback.
+// Sensor válido: devolve o sensor. sensor_valid=false (MAP fault / open) → model-only: modelo
+// termodinâmico de continuidade (fluxo de admissão - bombeamento), compensado por IAT, a partir
+// da última estimativa; não confiar em fallback.
 uint16_t map_estimator_update(uint16_t map_sensor_bar_x100,
                               uint16_t tps_pct_x10,
                               uint16_t dt_ms,
@@ -48,10 +48,6 @@ bool map_is_transient() noexcept;
 
 // Obtém estado atual para diagnóstico
 MapEstimatorState map_estimator_get_state() noexcept;
-
-// Configura ganhos do filtro complementar (valores Q8)
-void map_estimator_set_gains(uint8_t steady_gain_q8,
-                             uint8_t transient_gain_q8) noexcept;
 
 // Configura parâmetros do modelo termodinâmico do coletor
 void map_estimator_set_model_params(const ManifoldModelParams& params) noexcept;

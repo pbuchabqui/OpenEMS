@@ -194,23 +194,26 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
     // já há pelo menos 1 ciclo medido, usa a média das 4 janelas
     // angulares por cilindro em vez do IIR — livre de ripple de
     // pulso síncrono ao motor, ao custo de até ~1 ciclo de lag
-    // (aceitável: map_estimator já reduz o peso do "sensor" durante
-    // transientes detectados via TPSdot, a favor do modelo).
-    uint16_t map_bar_x100_raw = static_cast<uint16_t>(sensors.map_bar_x1000 / 10u);
+    // (aceitável: o map_estimator devolve o sensor com o sensor válido;
+    // a janela angular só entra quando o opt-in acima está ligado).
+    // bar_x1000 == 0.1 kPa: keep the digit for the fuel multiply (see map_kpa_x10 below); the
+    // whole-kPa value feeds the table lookups.
+    uint16_t map_x10_raw = sensors.map_bar_x1000;
     if (map_window_use_for_fuel != 0u &&
         map_window_enable != 0u &&
         snap.state == ems::drv::SyncState::FULL_SYNC &&
         snap.cmp_confirms >= 2u &&
         map_window_cycles() > 0u) {
-        map_bar_x100_raw = static_cast<uint16_t>(
-            map_window_mean_bar_x1000() / 10u);
+        map_x10_raw = map_window_mean_bar_x1000();
     }
-    const uint16_t map_bar_x100_sensor = clamp_u16(map_bar_x100_raw, kMapMinBarX100, kMapMaxBarX100);
+    const uint16_t map_x10_sensor = clamp_u16(map_x10_raw,
+        static_cast<uint16_t>(kMapMinBarX100 * 10u), static_cast<uint16_t>(kMapMaxBarX100 * 10u));
+    const uint16_t map_bar_x100_sensor = static_cast<uint16_t>(map_x10_sensor / 10u);
     // Throttle signal for manifold model: ETB blade if harness present, else APP.
     const uint16_t tps_for_map = (etb_harness_present != 0u)
         ? sensors.etb_tps_pct_x10
         : sensors.app_pct_x10;
-    // Fusion: sensor_valid=false on MAP fault so fallback 1 bar is not trusted.
+    // Healthy sensor -> sensor; sensor_valid=false on MAP fault -> model only (fallback 1 bar not trusted).
     const uint16_t map_bar_x100 = map_estimator_update(
         map_bar_x100_sensor,
         tps_for_map,
@@ -218,6 +221,11 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
         snap.rpm_x10,
         sensors.iat_degc_x10,
         !map_fault);
+    // Healthy sensor: the estimator returns it unchanged, so the PW multiply can keep the 0.1 kPa
+    // digit. Model-only (fault): the estimate is whole kPa.
+    const uint16_t map_kpa_x10 = (!map_fault && map_bar_x100 == map_bar_x100_sensor)
+        ? map_x10_sensor
+        : static_cast<uint16_t>(map_bar_x100 * 10u);
     const bool clt_fault = (sensors.fault_bits & kFaultBitClt) != 0u;
     const bool oil_fault = (sensors.fault_bits & kFaultBitOil) != 0u;
     const bool fuel_press_fault = (sensors.fault_bits & kFaultBitFuel) != 0u;
@@ -395,7 +403,7 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
             : calc_ae_pw_from_tpsdot(ae_tpsdot, sensors.clt_degc_x10);
         uint32_t final_pw_us_base =
             calc_fuel_pw_us_default_fast(ve,
-                                                       map_bar_x100,
+                                                       map_kpa_x10,
                                                        fuel_corr.iat_density_q8,
                                                        lambda_target_x1000,
                                                        fuel_trim_pct_x10,

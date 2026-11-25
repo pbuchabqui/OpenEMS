@@ -100,7 +100,7 @@ class RealtimeData:
     cmp_confirms: int   # gate do sequencial (0/1/2); 2 = CMP confirmado → sequencial
     cmp_glitch: int     # bordas CMP rejeitadas pela validação temporal (saturado 255)
     inj_mode: int       # 0=simultaneous, 1=semi_seq, 2=sequential
-    map_fused_kpa: float  # MAP fundido (sensor+modelo) no tick de 2ms do cálculo de fuel
+    map_fused_kpa: float  # MAP estimado (sensor, ou modelo se o sensor falha) no tick de 2ms do cálculo de fuel
     net_pw_us: int         # PW de fluxo líquido (µs, pré-dead-time/xtau/ΔP/S-curve), mesmo tick
     ckp_edge_count: int    # bordas CKP cruas acumuladas (pré-filtro — ruído conta)
     cmp_edge_count: int    # bordas CMP cruas acumuladas (pré-validação)

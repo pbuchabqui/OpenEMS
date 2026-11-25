@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <random>
+#include <vector>
 
 #include "engine/calibration.h"
 #include "drv/ckp.h"
@@ -31,6 +33,7 @@
 #include "engine/table3d.h"
 #include "hal/host/tim5_host.h"
 #include "test/sim/engine_sim.h"
+#include "test/sim/manifold_plant.h"
 
 using namespace sim;
 
@@ -240,6 +243,126 @@ Result run_engine_calc(const char* name, Config c, uint16_t map_kpa,
     std::printf("%-24s inj pulses after 0.8 s: %4d (mean %.0f us) | dwell mean %.0f us\n", name, p.n,
                 p.mean_us, mean_dwell_us(r, 0.8));
     return r;
+}
+
+// ── Fuel through the real engine_calc chain against a manifold plant ────────────────────
+// Tip-in / tip-out at constant rpm. Two runs of the same scenario:
+//   real   : MAP sensor = plant pressure -> 5 ms lag -> 0.3 kPa noise -> 1 kPa steps
+//   oracle : MAP sensor = plant pressure at the 2 ms tick, no lag, no noise (best a MAP-only
+//            controller can do; it ignores that the air arrives later)
+// Same pulse, same cylinder, matched by end of injection: err = open_real / open_oracle - 1.
+// It isolates what the MAP path does to the delivered fuel, AE and the injector S-curve included.
+struct InjPulse { int cyl; double t_off; double open_us; };
+
+std::vector<InjPulse> injector_pulses(const Result& r)
+{
+    std::vector<InjPulse> out;
+    double t_on[4] = {};
+    bool open[4] = {};
+    for (const PinEdge& e : r.edges) {
+        if (!is_inj_ch(e.ch)) { continue; }
+        if (e.high != 0u) { open[e.ch] = true; t_on[e.ch] = e.t_s; continue; }
+        if (!open[e.ch]) { continue; }
+        open[e.ch] = false;
+        out.push_back({static_cast<int>(e.ch), e.t_s, (e.t_s - t_on[e.ch]) * 1e6});
+    }
+    return out;
+}
+
+Result run_fuel_vs_plant(const char* name, const sim::ManifoldTrace& tr,
+                         const std::function<double(double)>& tps_at, double rpm, double duration_s,
+                         bool oracle)
+{
+    Config c = base(rpm);
+    c.duration_s = duration_s;
+    std::mt19937_64 rng(11);
+    std::normal_distribution<double> gauss(0.0, 1.0);
+    double lag = tr.map_at(0.0);
+    return run_engine_calc(name, c, 60u, nullptr, [&](ems::engine::EngineCalcIn& in) {
+        const double t = static_cast<double>(in.now_ms - 1000u) * 1e-3;
+        const double truth = tr.map_at(t);
+        double kpa = truth;
+        if (!oracle) {
+            lag += (1.0 - std::exp(-0.002 / 0.005)) * (truth - lag);
+            kpa = lag + 0.3 * gauss(rng);
+        }
+        const double q = std::min(300.0, std::max(10.0, std::round(kpa)));
+        in.sensors.map_bar_x1000 = static_cast<uint16_t>(q * 10.0);
+        const uint16_t tps = static_cast<uint16_t>(std::lround(tps_at(t) * 10.0));
+        in.sensors.app_pct_x10 = tps;
+        in.sensors.tps_pct_x10 = tps;
+    });
+}
+
+void fuel_vs_plant_scenarios()
+{
+    std::printf("\n-- Fuel through engine_calc vs manifold plant (real sensor vs oracle MAP) --\n");
+    sim::ManifoldParams P;
+    P.p_amb_pa = 100000.0;
+    P.displacement_m3 = 2000e-6;
+    const double rpm = 2000.0;
+    struct Case { const char* name; double tps0, tps1; };
+    const Case cases[] = {{"fuel tip-in 10->60%", 10.0, 60.0}, {"fuel tip-out 60->10%", 60.0, 10.0}};
+    const double t_tip = 4.0;   // X-tau wall film needs ~3 s after start to settle
+    for (const Case& cs : cases) {
+        sim::ManifoldParams Q = P;
+        Q.p0_pa = sim::steady_state_pa(P, cs.tps0, rpm);
+        auto tps_at = [&](double t) {
+            if (t < t_tip) { return cs.tps0; }
+            if (t < t_tip + 0.05) { return cs.tps0 + (cs.tps1 - cs.tps0) * (t - t_tip) / 0.05; }
+            return cs.tps1;
+        };
+        const sim::ManifoldTrace tr = sim::simulate_manifold(
+            Q, [&](double) { return rpm; }, tps_at, 6.0, 0.0005);
+        const Result real = run_fuel_vs_plant(cs.name, tr, tps_at, rpm, 6.0, false);
+        const Result orac = run_fuel_vs_plant(cs.name, tr, tps_at, rpm, 6.0, true);
+        const std::vector<InjPulse> a = injector_pulses(real), b = injector_pulses(orac);
+        double sum = 0.0, sum2 = 0.0, mx = 0.0;
+        int n = 0, unmatched = 0;
+        for (const InjPulse& pa : a) {
+            if (pa.t_off < t_tip - 0.1 || pa.t_off > t_tip + 1.0) { continue; }
+            const InjPulse* best = nullptr;
+            for (const InjPulse& pb : b) {
+                if (pb.cyl == pa.cyl && std::fabs(pb.t_off - pa.t_off) < 0.005) { best = &pb; break; }
+            }
+            if (best == nullptr || best->open_us <= 0.0) { ++unmatched; continue; }
+            const double e = pa.open_us / best->open_us - 1.0;
+            sum += e;
+            sum2 += e * e;
+            mx = std::max(mx, std::fabs(e));
+            ++n;
+        }
+        const double mean = n > 0 ? sum / n : 0.0, rms = n > 0 ? std::sqrt(sum2 / n) : 0.0;
+        std::printf("  %-22s pulses %3d unmatched %2d | fuel err vs oracle MAP: mean %+6.2f%% rms %5.2f%% max %5.2f%%\n",
+                    cs.name, n, unmatched, mean * 100.0, rms * 100.0, mx * 100.0);
+        // Limits sit between the passthrough (rms 1.6-1.8 %, max 6.7-9.3 %) and the old sensor+model blend
+        // (rms 2.7-2.9 %, max 11.7-15.5 %, measured against this same oracle).
+        check(cs.name, "pulses compared (0=ok)", (n >= 60 && unmatched == 0) ? 0.0 : 1.0, 0.0);
+        check(cs.name, "fuel err rms vs oracle (%)", rms * 100.0, 2.5);
+        check(cs.name, "fuel err max vs oracle (%)", mx * 100.0, 10.0);
+    }
+}
+
+
+// MAP reaches the fuel multiply with the sensor's own 0.1 kPa resolution (it used to be cut to whole
+// kPa in engine_calc). Pulse width must follow a 0.4 kPa step, not ignore it.
+void map_resolution_scenario()
+{
+    std::printf("\n-- MAP resolution through engine_calc (0.1 kPa) --\n");
+    auto pw_at = [&](double kpa) {
+        Config c = base(2000.0);
+        c.duration_s = 5.0;
+        const Result r = run_engine_calc("res", c, 60u, nullptr, [&](ems::engine::EngineCalcIn& in) {
+            in.sensors.map_bar_x1000 = static_cast<uint16_t>(std::lround(kpa * 10.0));
+        });
+        return inj_pulses(r, 4.5, 1e9).mean_us;
+    };
+    const double p35 = pw_at(35.0), p354 = pw_at(35.4), p45 = pw_at(45.0);
+    const double slope = (p45 - p35) / 10.0;            // us per kPa, linear in MAP
+    const double got = p354 - p35, want = 0.4 * slope;
+    std::printf("  PW 35.0 kPa %.1f us, 35.4 kPa %.1f us, 45.0 kPa %.1f us: step %.1f us, linear %.1f us\n",
+                p35, p354, p45, got, want);
+    check("MAP 0.1 kPa", "0.4 kPa step vs linear (rel error)", std::fabs(got - want) / want, 0.25);
 }
 
 }  // namespace
@@ -818,6 +941,11 @@ int main()
     }
 
     test_purge_does_not_freeze_queue();
+
+    sim::manifold_selftest(&check);
+    sim::manifold_estimator_scenarios(&check);
+    fuel_vs_plant_scenarios();
+    map_resolution_scenario();
 
     std::printf("\nResults: %d PASS  %d FAIL  %d XFAIL  %d XPASS\n", g_pass, g_fail, g_xfail, g_xpass);
     return (g_fail == 0 && g_xpass == 0) ? 0 : 1;

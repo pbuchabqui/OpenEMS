@@ -158,6 +158,8 @@ PRECISION_TEST_SRC = $(ENGINE_SRC) $(DRV_SRC) $(APP_SRC) $(HAL_COMMON_SRC) \
                      $(SRC_DIR)/hal/stm32h562/system.cpp \
                      $(TEST_DIR)/harness.cpp \
                      $(TEST_DIR)/sim/engine_sim.cpp \
+                     $(TEST_DIR)/sim/manifold_plant.cpp \
+                     $(TEST_DIR)/sim/precision_manifold.cpp \
                      $(TEST_DIR)/sim/precision_main.cpp
 PRECISION_TEST_BIN = $(HOST_DIR)/precision_tests
 

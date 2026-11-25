@@ -1,6 +1,6 @@
 # Manual de teste de bancada — WeAct H562 VGT6
 
-> **Status:** vigente · validado 2026-11-22 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-24 (doc-check + conferência pontual contra o código)
 
 Este manual testa a **lógica do firmware no silício real**: sincronismo, ângulo
 da faísca, largura do pulso de injeção, jitter e watchdog. A placa é a WeAct
@@ -543,7 +543,7 @@ Lido pelo comando `r` da página de tempo real (`OpenEMSLink.read_realtime()`). 
 | 53–56 | loop de 2 ms, máximo | µs u32 |
 | 57–62, 64–65 | AN1–AN4 brutos | u16 |
 | 63 | **VE ao vivo** | — |
-| 66–67 | MAP fundido | kPa ×1 (bar×100) |
+| 66–67 | MAP estimado (campo `map_fused_kpa`) | kPa ×1 (bar×100) |
 | 68–69 | PW líquido | µs |
 | 70–73 | bordas CKP | u32 |
 | 74–77 | bordas CMP | u32 |

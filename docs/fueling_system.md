@@ -1,6 +1,6 @@
 # Sistema de combustível
 
-> **Status:** vigente · validado 2026-11-21 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-24 (doc-check + conferência pontual contra o código)
 
 Speed-density em inteiros, calculado a cada 2 ms em `engine_calc_step()` (`src/engine/engine_calc.cpp`). O resultado é um pulso por abertura, em ticks do TIM5, entregue ao scheduler por `ecu_sched_commit_calibration_x10()`. A malha fechada (STFT/LTFT) está em [`closed_loop_fuel.md`](closed_loop_fuel.md); os cortes, em [`protection_system.md`](protection_system.md).
 
@@ -8,10 +8,10 @@ Speed-density em inteiros, calculado a cada 2 ms em `engine_calc_step()` (`src/e
 
 | Arquivo | Papel |
 |---|---|
-| `engine/engine_calc.cpp` | Orquestra o passo de 2 ms: MAP fundido, política por estado de sync, pipeline do pulso, commit |
+| `engine/engine_calc.cpp` | Orquestra o passo de 2 ms: MAP estimado, política por estado de sync, pipeline do pulso, commit |
 | `engine/fuel_calc.cpp` | REQ_FUEL, base speed-density, correções CLT/IAT, dead time, ΔP, curva S, 2 inclinações, AE, DFCO, proteção de duty, EOI |
 | `engine/fuel_trim.cpp` | STFT, LTFT multiplicativo e aditivo, LEARN para a VE |
-| `engine/map_estimator.cpp` | Fusão sensor + modelo do coletor, TPSdot |
+| `engine/map_estimator.cpp` | MAP: sensor, ou modelo do coletor se o sensor falhar; TPSdot |
 | `engine/xtau_autocalib.cpp` | Modelo de filme de parede (X-τ) |
 | `engine/quick_crank.cpp` | Partida: detecção de cranking, enriquecimento, prime, afterstart |
 
@@ -44,6 +44,8 @@ As duas valem para uma abertura. Em presync o fluxo do ciclo é dividido em duas
 ## Derivada do TPS (TPSdot) para AE e detecção de transiente
 
 `map_estimator.cpp` mede o TPSdot entre a amostra mais nova e a mais antiga de um anel de 32 amostras a 2 ms (janela de 62 ms). Um passo de 0,1 % vale 1,6 %/s, abaixo do limiar de AE (3 %/s). A janela anterior de 4 amostras (6 ms) dava 16,7 %/s por passo, então ruído de 1 LSB no pedal disparava enriquecimento e era classificado como transiente médio.
+
+Com o sensor válido, `map_estimator` devolve o sensor. O modelo do coletor não é calibrado e, misturado ao sensor em transiente, errava 1,5 a 2,2 vezes mais que o sensor cru contra a planta de `test/sim/manifold_plant.h`; ele só assume com o sensor inválido (e então deriva, ver `make precision-test`). Medido em combustível (`make precision-test`, tip-in 10→60 % e tip-out 60→10 % a 2000 rpm, pulso a pulso contra o MAP verdadeiro da planta): passthrough com erro rms de 1,6 a 1,8 % e máximo de 6,7 a 9,3 %; a mistura antiga, 2,7 a 2,9 % e 11,7 a 15,5 %. Isso é planta simulada, sem pulsação de admissão e sem motor. Também testei, na mesma planta, uma ponderação no estilo do IAW 4SF (`w·MAP instantâneo + (1−w)·MAP filtrado`, filtro de 10 a 100 ms): o erro cresce monotonicamente ao reduzir `w`, tanto contra a pressão no instante quanto 7 ms depois, e o filtro só tira 0,3 kPa de ruído estacionário (abaixo do passo de 1 kPa do sensor); por isso o sensor puro foi mantido. Estudo offline com a cadeia real do MAP (ADC por dente → IIR do driver `iir(…,3,10)` a 12 amostras por volta → truncagem para kPa em `engine_calc`) e pulsação física na planta; o RC do hardware (R67/R68/R69 + C36, cerca de 0,08 ms) é desprezível e a resposta do elemento sensor (1 ms) é suposição. O erro é medido em MAP, contra a pressão do evento de admissão que cada pulso alimenta, no tick que trava o pulso (último tick de 2 ms antes do SOI, medido no simulador). O lag do IIR depende do rpm (τ de cerca de 17 ms a 800 rpm, 7 ms a 2000, 2,3 ms a 6000). Dois efeitos dominam o tip-in e o tip-out: o horizonte (a pressão no tick difere da do evento: rms de 2,4 a 4,8 % em tip) e a resolução de 1 kPa, que a truncagem em `engine_calc` impõe e que vira 5 a 7 % de pulso em 15 a 20 kPa. Extrapolar pela inclinação até o evento (média de uma janela mais inclinação vezes o horizonte, em 0,1 kPa) reduziu o erro rms de tip-out de 4,2 para 1,3 % (2000 rpm) e de 7,2 para 1,3 % (6000 rpm), e de tip-in de 7,5 para 2,9 % a 6000 rpm; a 800 rpm o tip-in piorou (4,1 para 4,4 a 4,7 %). Com a mesma extrapolação, truncar para kPa deixa o tip-out de 6000 rpm em 5,5 % rms contra 1,3 % em 0,1 kPa. A mistura estilo IAW só ajudou quando deu mais peso ao sinal por dente (mais rápido que o IIR), e a orientação do ângulo `9974` é desconhecida. Em regime nenhuma política passou de 0,6 % exceto o sensor por dente puro (cerca de 2 % por causa da ondulação). Não medi a sobreposição com o AE (pulso aditivo por TPSdot, com tabela não calibrada), então o preditor só pode entrar com recalibração do AE em motor. Por isso o MAP chega à multiplicação do pulso (`calc_fuel_pw_us_default_fast`, parâmetro `map_kpa_x10`) com 0,1 kPa, a resolução do sensor, quando o sensor está saudável; as consultas de tabela (VE, λ, trims) e a estimativa em falha continuam em kPa inteiros. O preditor por inclinação não está no firmware e só entra com o AE recalibrado em motor; o IIR do driver continua até haver captura real do MAP em motor.
 
 Consequência para a calibração: depois de um degrau rápido o TPSdot fica não nulo por até 62 ms (antes 6 ms), então o adder de AE atua por mais tempo. As tabelas `ae_pw_adder_us` e `ae_de_pw_us` precisam ser reafinadas com motor.
 

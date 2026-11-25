@@ -805,7 +805,7 @@ function highlightLiveCell() {
 
   const lx = H.axisLookup(INFO.axes.rpm, RT.rpm);
   // map_kpa é u8 na telemetria (satura em 255 kPa) e o eixo VE vai a 300: o cursor segue o MAP
-  // fundido (u16) que o cálculo de combustível usa. 0 = ainda sem passo de cálculo: cai no u8.
+  // estimado (u16) que o cálculo de combustível usa. 0 = ainda sem passo de cálculo: cai no u8.
   const mapForCursor = RT.map_fused_kpa > 0 ? RT.map_fused_kpa : RT.map_kpa;
   const ly = H.axisLookup(INFO.axes.map_kpa, mapForCursor);
 

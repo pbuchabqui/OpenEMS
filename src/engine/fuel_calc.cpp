@@ -319,7 +319,7 @@ uint32_t calc_final_pw_us(uint32_t base_pw_us,
 }
 
 uint32_t calc_fuel_pw_us_default_fast(uint8_t ve,
-                                      uint16_t map_bar_x100,
+                                      uint16_t map_kpa_x10,
                                       uint16_t iat_density_q8,
                                       uint16_t lambda_target_x1000,
                                       int16_t trim_pct_x10,
@@ -333,11 +333,11 @@ uint32_t calc_fuel_pw_us_default_fast(uint8_t ve,
         // kAirDensityMgPerCcX1000 that REQ_FUEL is computed at. Barometric
         // pressure does not enter: at a given MAP the cylinder holds the same
         // air whatever the altitude (old MAP/baro added +18 % at 0.85 bar).
-        // map_bar_x100 is kPa; above the sensor range it is NOT cut to 0.
+        // map_kpa_x10 is 0.1 kPa; above the sensor range it is NOT cut to 0.
         const uint32_t req_fuel_us = default_req_fuel_us();
         const uint64_t num = static_cast<uint64_t>(req_fuel_us) *
                              static_cast<uint64_t>(ve) *
-                             static_cast<uint64_t>(map_bar_x100) * 1000u;
+                             static_cast<uint64_t>(map_kpa_x10) * 100u;
         uint64_t pw = (num + 100u * 101325u / 2u) / (100u * 101325u);
         // Termo físico de densidade do ar (ideal gas, T_ref/T_iat — ver
         // corr_iat_density_q8). Multiplicado aqui, junto com MAP/P_ref, porque

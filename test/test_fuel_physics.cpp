@@ -92,7 +92,7 @@ void test_fuel_physics_pw_points(void) {
     for (const auto& p : pts) {
         const double exp = flow_us(req, p.ve, p.map, p.iat_x10 / 10.0, p.lambda / 1000.0);
         const uint32_t got = calc_fuel_pw_us_default_fast(
-            p.ve, p.map, corr_iat_density_q8(p.iat_x10), p.lambda, 0, 256u, 256u, 0u);
+            p.ve, static_cast<uint16_t>(p.map * 10u), corr_iat_density_q8(p.iat_x10), p.lambda, 0, 256u, 256u, 0u);
         std::printf("    VE %3u MAP %3u kPa IAT %5.1f C lambda %.3f: expected %7.1f us, got %6u us (%+.2f %%)\n",
                     p.ve, p.map, p.iat_x10 / 10.0, p.lambda / 1000.0, exp, got,
                     (got - exp) / exp * 100.0);
@@ -105,15 +105,15 @@ void test_fuel_physics_altitude_and_limits(void) {
     section("fuel physics: barometric pressure does not change cylinder air at a given MAP");
     EngCfgGuard guard;
     fuel_set_baro_bar_x100(100u);
-    const uint32_t sea = calc_fuel_pw_us_default_fast(80u, 50u, 256u, 1000u, 0, 256u, 256u, 0u);
+    const uint32_t sea = calc_fuel_pw_us_default_fast(80u, 500u, 256u, 1000u, 0, 256u, 256u, 0u);
     fuel_set_baro_bar_x100(85u);
-    const uint32_t alt = calc_fuel_pw_us_default_fast(80u, 50u, 256u, 1000u, 0, 256u, 256u, 0u);
+    const uint32_t alt = calc_fuel_pw_us_default_fast(80u, 500u, 256u, 1000u, 0, 256u, 256u, 0u);
     CHECK_EQ(alt, sea, "same MAP, VE, IAT → same fuel at 0.85 bar baro (no +18 %)");
 
     section("fuel physics: MAP above the sensor range never cuts fuel");
     fuel_set_baro_bar_x100(100u);
-    const uint32_t at300 = calc_fuel_pw_us_default_fast(85u, 300u, 256u, 800u, 0, 256u, 256u, 0u);
-    const uint32_t at320 = calc_fuel_pw_us_default_fast(85u, 320u, 256u, 800u, 0, 256u, 256u, 0u);
+    const uint32_t at300 = calc_fuel_pw_us_default_fast(85u, 3000u, 256u, 800u, 0, 256u, 256u, 0u);
+    const uint32_t at320 = calc_fuel_pw_us_default_fast(85u, 3200u, 256u, 800u, 0, 256u, 256u, 0u);
     CHECK_TRUE(at300 > 0u, "MAP 300 kPa fuelled");
     CHECK_TRUE(at320 >= at300, "MAP 320 kPa fuelled at least as much as 300 kPa (was 0)");
 

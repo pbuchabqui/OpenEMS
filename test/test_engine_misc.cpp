@@ -349,12 +349,6 @@ void test_map_estimator_all(void) {
     const MapEstimatorState st = map_estimator_get_state();
     CHECK_TRUE(st.map_estimated_bar_x100 > 0u, "state.map_estimated > 0");
 
-    section("map_estimator: set_gains");
-    map_estimator_set_gains(200u, 150u);  // arbitrary gains
-    // Call update after gain change — must not crash
-    map_estimator_update(100u, 500u, 10u, 30000u, 220);
-    CHECK_TRUE(true, "set_gains + update: no crash");
-
     section("map_estimator: edge cases");
     // dt=0
     map_estimator_update(100u, 500u, 0u, 30000u, 220);
