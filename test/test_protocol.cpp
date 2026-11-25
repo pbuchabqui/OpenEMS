@@ -18,6 +18,7 @@
 #include "hal/adc.h"
 #include "hal/system.h"
 #include "drv/ckp.h"
+#include "drv/map_capture.h"
 #include "drv/sensors.h"
 #include "hal/flash.h"
 #include "hal/nvm_scratch.h"
@@ -534,6 +535,53 @@ void test_ltft_page_offsets_20(void) {
     CHECK_EQ(static_cast<int8_t>(r.data[399]), (int8_t)21, "mult[19][19] no byte 399");
     // add[m=9][r=9] no byte 400 + 9*10+9 = 499
     CHECK_EQ(static_cast<int8_t>(r.data[499]), (int8_t)-7, "add[9][9] no byte 499");
+}
+
+void test_map_capture_protocol(void) {
+    section("protocolo: 'M' arma a captura de MAP; página 0x0E é só de leitura");
+    ems::app::ui_test_reset();
+    ems::drv::map_capture_reset();
+    // Antes de armar: cabeçalho zerado, estado IDLE.
+    const uint8_t rd[6] = {'r', 0x0Eu, 0x00u, 0x00u, 0x18u, 0x00u};   // 24 B de cabeçalho
+    EnvResp r = env_txn(rd, 6u);
+    CHECK_TRUE(r.frame_ok && r.crc_ok && r.code == 0x00u && r.len == 24u, "'r' página 0x0E, cabeçalho 24 B");
+    CHECK_EQ(r.data[1], 0u, "estado IDLE antes de armar");
+
+    uint8_t ack[4] = {};
+    const uint8_t m = 'M';
+    ui_feed(&m, 1u);
+    const uint16_t n = ui_drain(ack, sizeof(ack));
+    CHECK_TRUE(n == 1u && ack[0] == 0x00u, "'M' → ACK");
+    r = env_txn(rd, 6u);
+    CHECK_EQ(r.data[1], 1u, "depois de 'M': ARMED");
+    CHECK_EQ(r.data[6], ems::drv::kMapCaptureMaxCycles, "ciclos pedidos = máximo");
+    CHECK_EQ(static_cast<uint16_t>(r.data[16] | (r.data[17] << 8u)),
+             ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg, "offset do gatilho no cabeçalho");
+
+    // Leitura de amostras além do cabeçalho: página inteira acessível por offset.
+    const uint8_t rd_tail[6] = {'r', 0x0Eu, 0x14u, 0x0Au, 0x04u, 0x00u};   // offset 0x0A14 = 2580, 4 B
+    r = env_txn(rd_tail, 6u);
+    CHECK_TRUE(r.frame_ok && r.code == 0x00u && r.len == 4u, "'r' dentro da página (offset 2580)");
+    // Fora da página: recusado.
+    const uint8_t rd_oob[6] = {'r', 0x0Eu, 0xFFu, 0x0Bu, 0x10u, 0x00u};   // offset 3071 + 16 B > 2808
+    r = env_txn(rd_oob, 6u);
+    CHECK_TRUE(r.frame_ok && r.code != 0x00u, "'r' fora da página 0x0E recusado");
+
+    // Escrita recusada, página intacta.
+    const uint8_t wr[8] = {'w', 0x0Eu, 0x00u, 0x00u, 0x02u, 0x00u, 0x55u, 0x55u};
+    r = env_txn(wr, 8u);
+    CHECK_TRUE(r.frame_ok && r.code != 0x00u, "'w' na página 0x0E recusado");
+    r = env_txn(rd, 6u);
+    CHECK_EQ(r.data[1], 1u, "página intacta depois da escrita recusada");
+
+    // Capturando: 'M' é recusado.
+    ems::drv::CkpSnapshot s{};
+    s.state = ems::drv::SyncState::FULL_SYNC; s.cmp_confirms = 2u; s.phase_A = true; s.tooth_index = 0u;
+    ems::drv::map_capture_on_tooth(s, 1234u, true);
+    ui_feed(&m, 1u);
+    const uint16_t n2 = ui_drain(ack, sizeof(ack));
+    CHECK_TRUE(n2 == 1u && ack[0] == 0x01u, "'M' durante a captura → NACK");
+    ems::drv::map_capture_reset();
 }
 
 void test_ltft_pages_reject_writes(void) {

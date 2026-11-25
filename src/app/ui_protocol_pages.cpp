@@ -12,6 +12,7 @@
 #include "app/can_rx_map.h"
 #include "hal/flex_fuel.h"
 #include "drv/ckp.h"
+#include "drv/map_capture.h"
 #include "drv/sensors.h"
 #include "engine/calibration.h"
 #include "engine/ecu_sched.h"
@@ -74,6 +75,7 @@ uint16_t page_size(uint8_t page) noexcept {
     if (page == 0x0Bu) { return static_cast<uint16_t>(sizeof(g_page11_axes)); }
     if (page == 0x0Cu) { return static_cast<uint16_t>(sizeof(g_page12_ltft_accum)); }
     if (page == 0x0Du) { return static_cast<uint16_t>(sizeof(g_page13_sensorcal)); }
+    if (page == 0x0Eu) { return ems::drv::kMapCapturePageBytes; }
     return 0u;
 }
 
@@ -92,6 +94,7 @@ uint8_t* page_ptr(uint8_t page) noexcept {
     if (page == 0x0Bu) { return g_page11_axes; }
     if (page == 0x0Cu) { return g_page12_ltft_accum; }
     if (page == 0x0Du) { return g_page13_sensorcal; }
+    if (page == 0x0Eu) { return ems::drv::map_capture_page(); }
     return nullptr;
 }
 

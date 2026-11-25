@@ -25,6 +25,7 @@
 #include "engine/ecu_sched.h"
 #include "engine/quick_crank.h"
 #include "engine/map_window.h"
+#include "drv/map_capture.h"
 #include "engine/transient_fuel.h"
 #include "engine/map_estimator.h"
 #include "engine/misfire_detect.h"
@@ -476,6 +477,110 @@ void test_map_window_angular(void) {
 
     ems::engine::map_window_enable = 0u;  // isolamento entre testes
     map_window_reset();
+}
+
+void test_map_capture(void) {
+    section("map_capture: MAP bruto por dente, alinhado ao dente 0 da fase A");
+    using namespace ems::drv;
+    map_capture_reset();
+    sensor_setup(); sensors_init();
+    CkpSnapshot s{};
+    s.state = SyncState::FULL_SYNC;
+    s.cmp_confirms = 2u;
+    s.rpm_x10 = 20000u;
+    s.tooth_period_ns = 500000u;
+
+    // Sem armar: no-op.
+    s.phase_A = true; s.tooth_index = 0u;
+    map_capture_on_tooth(s, 100u, true);
+    CHECK_EQ(static_cast<uint8_t>(map_capture_state()), 0u, "sem armar: IDLE");
+    CHECK_FALSE(map_capture_active(), "sem armar: inativa");
+
+    CHECK_TRUE(map_capture_arm(2u, 636u), "arma 2 ciclos");
+    CHECK_EQ(static_cast<uint8_t>(map_capture_state()), 1u, "armada: ARMED");
+    // Espera o dente 0 da fase A com sync pleno.
+    s.phase_A = false; s.tooth_index = 0u;
+    map_capture_on_tooth(s, 100u, true);
+    s.phase_A = true; s.tooth_index = 5u;
+    map_capture_on_tooth(s, 100u, true);
+    s.tooth_index = 0u; s.cmp_confirms = 1u;
+    map_capture_on_tooth(s, 100u, true);
+    CHECK_EQ(static_cast<uint8_t>(map_capture_state()), 1u, "fase B, dente 5 ou came sem confirmar: segue ARMED");
+    s.cmp_confirms = 2u;
+
+    // 2 ciclos × 116 amostras, com ADC recuperando num dente.
+    const uint16_t total = 2u * kMapCaptureSamplesPerCycle;
+    uint16_t n = 0u;
+    for (uint8_t cycle = 0u; cycle < 2u; ++cycle) {
+        for (uint8_t rev = 0u; rev < 2u; ++rev) {
+            s.phase_A = (rev == 0u);
+            for (uint16_t t = 0u; t < 58u; ++t) {
+                s.tooth_index = t;
+                s.rpm_x10 = static_cast<uint32_t>(20000u + n);
+                map_capture_on_tooth(s, static_cast<uint16_t>(1000u + n), n != 7u);
+                if (n == 0u) {
+                    CHECK_EQ(static_cast<uint8_t>(map_capture_state()), 2u, "1ª amostra: CAPTURING");
+                    CHECK_FALSE(map_capture_arm(1u, 0u), "armar durante a captura é recusado");
+                }
+                ++n;
+            }
+        }
+    }
+    CHECK_EQ(static_cast<uint8_t>(map_capture_state()), 3u, "todas as amostras: DONE");
+    const uint8_t* pg = map_capture_page();
+    auto u16 = [&](uint16_t o) { return static_cast<uint16_t>(pg[o] | (pg[o + 1u] << 8u)); };
+    auto u32 = [&](uint16_t o) { return static_cast<uint32_t>(u16(o)) | (static_cast<uint32_t>(u16(o + 2u)) << 16u); };
+    CHECK_EQ(pg[0], 1u, "versão do layout");
+    CHECK_EQ(u16(2u), total, "contagem gravada");
+    CHECK_EQ(u16(4u), total, "capacidade pedida");
+    CHECK_EQ(pg[6], 2u, "ciclos pedidos");
+    CHECK_EQ(u32(8u), 20000u, "rpm na 1ª amostra");
+    CHECK_EQ(u32(12u), static_cast<uint32_t>(20000u + total - 1u), "rpm na última amostra");
+    CHECK_EQ(u16(16u), 636u, "offset do gatilho no cabeçalho");
+    CHECK_EQ(u16(18u), kMapCaptureSamplesPerCycle, "amostras por ciclo");
+    auto smp = [&](uint16_t i) { return pg + kMapCaptureHeaderBytes + i * kMapCaptureSampleBytes; };
+    CHECK_EQ(static_cast<uint16_t>(smp(0)[0] | ((smp(0)[1] & 0x0Fu) << 8u)), 1000u, "amostra 0: raw");
+    CHECK_EQ(smp(0)[2], 0x40u, "amostra 0: dente 0, fase A");
+    CHECK_EQ(smp(58)[2], 0u, "amostra 58: dente 0, fase B");
+    CHECK_EQ(smp(57)[2], 0x40u | 57u, "amostra 57: dente 57, fase A");
+    CHECK_EQ(static_cast<uint8_t>(smp(7)[1] & 0x80u), 0x80u, "amostra com ADC em recuperação: marcada inválida");
+    CHECK_EQ(static_cast<uint8_t>(smp(6)[1] & 0x80u), 0u, "amostra normal: sem marca");
+    CHECK_EQ(static_cast<uint16_t>(smp(total - 1u)[0] | ((smp(total - 1u)[1] & 0x0Fu) << 8u)),
+             static_cast<uint16_t>((1000u + total - 1u) & 0x0FFFu), "última amostra: raw");
+
+    // Rearmar depois de DONE zera o cabeçalho; dente fora de sequência aborta e mantém o que gravou.
+    CHECK_TRUE(map_capture_arm(1u, 10u), "rearma depois de DONE");
+    CHECK_EQ(u16(2u), 0u, "rearmar zera a contagem");
+    s.phase_A = true; s.tooth_index = 0u;
+    map_capture_on_tooth(s, 500u, true);
+    s.tooth_index = 1u;
+    map_capture_on_tooth(s, 501u, true);
+    s.tooth_index = 3u;                      // dente 2 perdido
+    map_capture_on_tooth(s, 503u, true);
+    CHECK_EQ(static_cast<uint8_t>(map_capture_state()), 4u, "dente fora de sequência: ABORTED");
+    CHECK_EQ(u16(2u), 2u, "abortada: mantém as 2 amostras boas");
+    CHECK_FALSE(map_capture_active(), "abortada: inativa");
+    CHECK_TRUE(map_capture_arm(1u, 0u), "rearma depois de ABORTED");
+    s.tooth_index = 0u;
+    map_capture_on_tooth(s, 500u, true);
+    s.state = SyncState::LOSS_OF_SYNC;
+    s.tooth_index = 1u;
+    map_capture_on_tooth(s, 501u, true);
+    CHECK_EQ(static_cast<uint8_t>(map_capture_state()), 4u, "perda de sync: ABORTED");
+
+    // Integração com o gancho real: sensors_on_tooth lê o ADC do MAP e grava.
+    map_capture_reset();
+    CHECK_TRUE(map_capture_arm(1u, 0u), "arma para o teste do gancho");
+    s.state = SyncState::FULL_SYNC;
+    s.phase_A = true;
+    for (uint16_t t = 0u; t < 3u; ++t) {
+        s.tooth_index = t;
+        ems::hal::adc_test_set_raw_primary(ems::hal::AdcPrimaryChannel::MAP, static_cast<uint16_t>(2000u + t));
+        sensors_on_tooth(s);
+    }
+    CHECK_EQ(u16(2u), 3u, "gancho: 3 amostras gravadas por sensors_on_tooth");
+    CHECK_EQ(static_cast<uint16_t>(smp(2)[0] | ((smp(2)[1] & 0x0Fu) << 8u)), 2002u, "gancho: raw do MAP");
+    map_capture_reset();
 }
 
 void test_sensors_tick_50ms(void) {

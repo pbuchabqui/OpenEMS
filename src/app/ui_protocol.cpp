@@ -14,6 +14,7 @@
 #include "hal/flash.h"
 #include "hal/system.h"
 #include "drv/ckp.h"
+#include "drv/map_capture.h"
 #include "drv/sensors.h"
 #include "engine/calibration.h"
 #include "engine/ecu_sched.h"
@@ -188,6 +189,14 @@ void parse_byte(uint8_t b) noexcept {
             ems::hal::cs_prof_reset();
             icache_monitors_reset();
             tx_push(kAckOk);
+            return;
+        }
+        if (b == static_cast<uint8_t>('M')) {
+            // Arma a captura do MAP bruto por dente (página 0x0E, só leitura): 8 ciclos de 720° a partir do
+            // dente 0 da fase A com sync pleno. Não toca saída nem calibração. NACK se já capturando.
+            const bool ok = ems::drv::map_capture_arm(
+                ems::drv::kMapCaptureMaxCycles, ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg);
+            tx_push(ok ? kAckOk : kAckErr);
             return;
         }
         if (b == static_cast<uint8_t>('F')) {

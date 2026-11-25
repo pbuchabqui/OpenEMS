@@ -197,6 +197,7 @@ test_sensors_bench_app_fixed();
     test_sensors_reset_zeroes_volatile_buffers();
     test_etb_d_term_saturates();
     test_map_window_angular();
+    test_map_capture();
     test_sensors_tick_50ms();
     test_sensors_fuel_press_absent();
     test_sensors_set_range();
@@ -399,6 +400,7 @@ test_can_stack_bus_off_recovery();
     test_ltft_hit_matches_ve_dominant_cell();
     test_ltft_accum_page12();
     test_ltft_page_offsets_20();
+    test_map_capture_protocol();
     test_ltft_pages_reject_writes();
 
     printf("\n=== OUTPUT TEST (teste de saídas) ===");

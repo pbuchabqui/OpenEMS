@@ -1,6 +1,6 @@
 # Manual de teste de bancada — WeAct H562 VGT6
 
-> **Status:** vigente · validado 2026-11-24 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-25 (doc-check + conferência pontual contra o código)
 
 Este manual testa a **lógica do firmware no silício real**: sincronismo, ângulo
 da faísca, largura do pulso de injeção, jitter e watchdog. A placa é a WeAct
@@ -500,6 +500,34 @@ Medida em bancada: ainda não feita.
 - Nenhum pulso fora de hora nas saídas durante e logo depois do reset.
 - O sincronismo volta a cada vez.
 - O modo bancada cai (é só RAM), e o dashboard reflete isso pelo status bit 15.
+
+### T10 — Captura do MAP bruto por dente (`tools/map_capture.py`)
+
+Mede, com a ECU ligada a um motor ou a um estimulador, a ondulação de admissão que chega ao ADC.
+O comando `'M'` arma a captura no firmware (8 ciclos de 720°, a partir do dente 0 da fase A com sync pleno e
+came confirmada) e a página 0x0E, só leitura, devolve o cabeçalho e as amostras de 3 bytes (layout em
+`src/drv/map_capture.h`). A captura não mexe em saída nem em calibração; o custo na ISR do CKP é uma leitura de
+byte quando ociosa e um armazenamento de 3 bytes por dente quando armada.
+
+1. **Custo na ISR (sem motor).** Estimulador a 6000 rpm, sync pleno. `python3 -I tools/isr_diag.py --reset`, arme
+   com `python3 -I tools/map_capture.py capture --port … --out cap.bin` e, durante a captura, leia o `'k'` (T7b).
+   Compare `tooth_max` com e sem captura armada: a diferença é o custo do gancho. Ainda não medido.
+2. **Alinhamento do ADC (sem motor).** Com o estimulador em DC fixo, as amostras têm de ser constantes; com um
+   degrau de MAP, o degrau tem de aparecer no mesmo dente em todos os ciclos. A amostra de cada dente é a última
+   conversão do ADC disponível, disparada no máximo um dente antes: confirmar na bancada.
+3. **Motor (primeira sessão).** Grade rpm × carga: marcha lenta, 1500, 2500, 3500, 4500 e 6000 rpm, cada um em
+   carga leve, média e plena (WOT só em dinamômetro), em regime. Uma captura por ponto com
+   `map_capture.py capture`. O relatório traz ondulação pico a pico, fundamental e 2º harmônico, fase do pico
+   dentro do evento, balanço por cilindro e a ondulação que sobra na saída do IIR do driver.
+4. **Regra de decisão, escrita antes dos dados.** Ligar `map_window_use_for_fuel` só se a ondulação residual após o
+   IIR passar de `RIPPLE_LIMIT_PCT` (3 % do MAP, ponto de partida) em mais da metade dos pontos de regime. Se
+   ligar, recalibrar o AE e o X-τ em seguida; o preditor continua fora do firmware. Sem essa evidência, o padrão
+   (IIR do driver + 0,1 kPa) fica.
+5. **Sem a captura.** Um osciloscópio em `MAP_MCU` (após o RC de 0,08 ms) com CKP no outro canal mostra a
+   ondulação, mas não valida o alinhamento do ADC por dente.
+
+O analisador é testado sem placa com `make map-capture-check` (capturas sintéticas no formato do firmware, com
+amplitude, fase, offset de gatilho e balanço por cilindro recuperados).
 
 ---
 

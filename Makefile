@@ -2,7 +2,7 @@
 # BOARD=rgt6 (default LQFP64) | BOARD=vgt6 (LQFP100 GPIOE pinout)
 # Quality: WERROR=1, LINT_ERROR=0|1, make ci-local / secrets-check / format
 
-.PHONY: all clean host-test precision-test ini-check datalog-check sim-ecu sim-ecu-build dash-check host-test-vgt6 host-test-knock-hw firmware firmware-rgt6 firmware-vgt6 help \
+.PHONY: all clean host-test precision-test ini-check datalog-check map-capture-check sim-ecu sim-ecu-build dash-check host-test-vgt6 host-test-knock-hw firmware firmware-rgt6 firmware-vgt6 help \
         secrets-check lint-includes doc-check format format-all format-check ci-local
 
 COMPILER_ARM = arm-none-eabi-g++
@@ -85,7 +85,7 @@ ENGINE_SRC = $(SRC_DIR)/engine/calibration.cpp \
              $(SRC_DIR)/engine/ewg_control.cpp \
              $(SRC_DIR)/engine/limp_gating.cpp
 
-DRV_SRC = $(SRC_DIR)/drv/ckp.cpp $(SRC_DIR)/drv/sensors.cpp
+DRV_SRC = $(SRC_DIR)/drv/ckp.cpp $(SRC_DIR)/drv/sensors.cpp $(SRC_DIR)/drv/map_capture.cpp
 APP_SRC = $(SRC_DIR)/app/ui_protocol.cpp \
           $(SRC_DIR)/app/ui_protocol_state.cpp \
           $(SRC_DIR)/app/ui_protocol_pages.cpp \
@@ -305,6 +305,9 @@ ini-check:
 	@python3 tools/ts/check_ini.py tools/ts/openems.ini
 
 # Datalog SD: decodificador e vetor dourado do registro (o firmware testa o mesmo no host-test).
+map-capture-check:
+	@python3 -I tools/map_capture.py selftest
+
 datalog-check:
 	@python3 -I tools/datalog/sdlog.py selftest
 
