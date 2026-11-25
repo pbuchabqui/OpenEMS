@@ -2,7 +2,7 @@
 
 ECU para motores a combustao interna (STM32H562, C++17 embarcado). Prioridade: baixa latencia, baixo jitter e previsibilidade temporal. Escopo: so o firmware da roda 60-2 + sensor de fase, captura em TIM5 (CKP Hall ou VR, escolhido por jumper na placa de interface; CMP Hall); o tree encoder MT6835 foi abandonado.
 
-Hardware: bancada WeAct H562 VGT6 + ESP32, sem atuadores; INJ/IGN/ETB saem direto por GPIO. **Fora do projeto** (nao assumir, nao citar como em uso): placa de producao v1/v2 e os CIs TLE8888, MC33810, L9960T, CJ125 e TPS65381A. Docs de hardware marcados `historico` ou `fora-de-escopo` nao descrevem o hardware atual; a fonte e o codigo (`src/hal/out_pins.h`) e `docs/hw/README.md`.
+Hardware: bancada WeAct H562 VGT6 + estimulador STM32 (`tools/stm32_bench`; `tools/esp32_combined` e o antecessor), sem atuadores; INJ/IGN/ETB saem direto por GPIO. **Fora do projeto** (nao assumir, nao citar como em uso): placa de producao v1/v2 e os CIs TLE8888, MC33810, L9960T, CJ125 e TPS65381A. Docs de hardware marcados `historico` ou `fora-de-escopo` nao descrevem o hardware atual; a fonte e o codigo (`src/hal/out_pins.h`) e `docs/hw/README.md`.
 
 ## Seguranca
 
@@ -14,6 +14,11 @@ Hardware: bancada WeAct H562 VGT6 + ESP32, sem atuadores; INJ/IGN/ETB saem diret
 - `make ci-local` (secrets, host-test, precision-test, ini-check, dash-check, firmware, lint-includes). `make host-test WERROR=1` deve fechar com 0 FAIL.
 - Mudou pino ou HAL: compilar as duas placas, `make firmware-rgt6 WERROR=1` e `make firmware-vgt6 WERROR=1`.
 - Novo teste: arquivo `test/test_*.cpp` + registro em `run_all.cpp` (ordem fixa das suites) e `suite_registry.h`. Nao recriar `mvp_bench_tests.cpp`.
+
+## Guardrails
+
+- Antes de construir ferramenta, diagnostico ou feature opt-in: dizer o ganho medido sobre a estrategia OEM de referencia (ex. IAW 4SF) e a alternativa mais simples (ex. osciloscopio). Sem ganho demonstrado, nao entra no `main` (fica em branch).
+- O sistema tem de funcionar em qualquer motor 4 cilindros: sem constante por motor; o offset do gatilho (`trigger_tooth0_engine_deg`) e a unica calibracao geometrica.
 
 ## Restricoes de codigo
 
