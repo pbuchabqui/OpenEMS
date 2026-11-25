@@ -42,6 +42,11 @@ Iguais aos do `esp32_combined`: `RPM`, `SLEW`, `MAP`/`TPS`/`CLT`/`IAT`/`APP`/`FU
 (`l e p w t s r ?`). Diferenças: `DAC1 <0-4095>` e `DAC2 <0-4095>` (código cru de 12 bits em
 PA4 e PA5) substituem `DAC25`/`DAC26`.
 
+`MAPRIP <kPa×10> <fase°>` liga uma pulsação cossenoidal de 180° no MAP (DAC1_OUT1), com pico na fase (0-179°) do
+ângulo do gatilho, centrada no valor do comando `MAP`; `MAPRIP OFF` desliga. A ISR do CKP escreve o DAC na subida de
+cada dente (30 degraus por evento de admissão). Serve para validar a captura `tools/map_capture.py` sem motor
+(bancada, T10 do manual). Compila; não foi gravado nem validado na bancada.
+
 ## Build
 
 ```bash

@@ -512,9 +512,12 @@ byte quando ociosa e um armazenamento de 3 bytes por dente quando armada.
 1. **Custo na ISR (sem motor).** Estimulador a 6000 rpm, sync pleno. `python3 -I tools/isr_diag.py --reset`, arme
    com `python3 -I tools/map_capture.py capture --port … --out cap.bin` e, durante a captura, leia o `'k'` (T7b).
    Compare `tooth_max` com e sem captura armada: a diferença é o custo do gancho. Ainda não medido.
-2. **Alinhamento do ADC (sem motor).** Com o estimulador em DC fixo, as amostras têm de ser constantes; com um
-   degrau de MAP, o degrau tem de aparecer no mesmo dente em todos os ciclos. A amostra de cada dente é a última
-   conversão do ADC disponível, disparada no máximo um dente antes: confirmar na bancada.
+2. **Alinhamento do ADC (sem motor).** No `tools/stm32_bench`, `MAP 50` e `MAPRIP 30 70` (±3 kPa, pico a 70° do
+   gatilho) a 3000 rpm; `capture` e leia a fase da fundamental no relatório. A fase recuperada em ângulo de motor tem
+   de ser `70° + trigger_tooth0_engine_deg` (mod 180°); uma conversão atrasada de um dente aparece como +6°, e a
+   escrita do DAC na subida contra a captura na descida do CKP como uma fração disso (o analisador reproduz os dois
+   casos no `selftest`). Com `MAPRIP OFF` e `MAP` fixo, as amostras têm de ser constantes. A amostra de cada dente é
+   a última conversão do ADC disponível, disparada no máximo um dente antes. Ainda não medido.
 3. **Motor (primeira sessão).** Grade rpm × carga: marcha lenta, 1500, 2500, 3500, 4500 e 6000 rpm, cada um em
    carga leve, média e plena (WOT só em dinamômetro), em regime. Uma captura por ponto com
    `map_capture.py capture`. O relatório traz ondulação pico a pico, fundamental e 2º harmônico, fase do pico

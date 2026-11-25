@@ -284,6 +284,27 @@ def synth_capture(mean_kpa, amp_kpa, phase_deg, rpm, trigger_deg, balance=None, 
     return build_page(raw, valid, tooth, phase_a, cycles, trigger_deg, rpm_x10, rpm_x10)
 
 
+def stim_capture(base_kpa, amp_kpa_x10, phase_deg, rpm, trigger_deg, lag_teeth=0, cycles=8):
+    """Reproduz o comando MAPRIP do tools/stm32_bench: o DAC recebe, na subida de cada dente, o código
+    base + round(amp·cos(2π(6k − fase)/180)), k = dente % 30; a ECU lê o dente `lag_teeth` atrás."""
+    base = int(base_kpa * 4095 / 300)
+    amp = amp_kpa_x10 * 4095 // 3000
+    amp = min(amp, base, 4095 - base)
+    tab = [int(round(amp * math.cos(2.0 * math.pi * (k * 6 - phase_deg % 180) / 180.0))) for k in range(30)]
+    dac = []                               # código do DAC por posição de dente, ciclo de 2 voltas
+    for rev in range(2):
+        for t in range(58):
+            dac.append(min(4095, max(0, base + tab[t % 30])))
+    raw, valid, tooth, phase_a = [], [], [], []
+    for _ in range(cycles):
+        for pos in range(116):
+            raw.append(dac[(pos - lag_teeth) % 116])
+            valid.append(True)
+            tooth.append(pos % 58)
+            phase_a.append(pos < 58)
+    return build_page(raw, valid, tooth, phase_a, cycles, trigger_deg, int(rpm * 10), int(rpm * 10))
+
+
 def selftest() -> int:
     fails = []
 
@@ -329,6 +350,18 @@ def selftest() -> int:
     r = analyze(cap)
     check("IIR atenua a ondulação", 0.0 < r["iir_ripple_pp_kpa"] < 0.6 * r["ripple_pp_kpa"],
           f"{r['iir_ripple_pp_kpa']:.2f} vs {r['ripple_pp_kpa']:.2f}")
+
+    # Gerador do stm32_bench (MAPRIP): a fase recuperada no ângulo de motor é fase + gatilho; uma conversão
+    # um dente atrasada (6°) desloca a fase recuperada em +6°. É assim que a bancada mede o alinhamento.
+    for trig in (0, 636):
+        for lag in (0, 1):
+            r = analyze(parse_page(stim_capture(50.0, 30, 70.0, 3000.0, trig, lag_teeth=lag)))
+            ph = r["h_event"][1] % 180.0
+            want = (70.0 + trig + 6.0 * lag) % 180.0
+            err = abs((ph - want + 90.0) % 180.0 - 90.0)
+            check(f"MAPRIP fase trig={trig} lag={lag}", err < 2.0, f"{ph:.1f} vs {want:.1f}")
+            check(f"MAPRIP amplitude trig={trig} lag={lag}", abs(r["h_event"][0] - 3.0) < 0.2,
+                  f"{r['h_event'][0]:.2f}")
 
     if fails:
         print("map_capture selftest: FALHOU")
