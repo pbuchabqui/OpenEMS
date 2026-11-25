@@ -204,8 +204,15 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
     const uint16_t map_x10_sensor = clamp_u16(map_x10_raw,
         static_cast<uint16_t>(kMapMinBarX100 * 10u), static_cast<uint16_t>(kMapMaxBarX100 * 10u));
     const uint16_t map_bar_x100_sensor = static_cast<uint16_t>(map_x10_sensor / 10u);
-    // Throttle signal for manifold model: ETB blade if harness present, else APP.
-    const uint16_t tps_for_map = (etb_harness_present != 0u)
+    // Throttle signal for TPSdot (AE) and the manifold model: ETB blade if harness present, else APP.
+    // With an ETB TPS fault the driver publishes 0 for the blade, which would freeze TPSdot at 0 and
+    // silence the AE without any sign: fall back to the pedal (driver intent) in that case.
+    const bool etb_tps_fault =
+        (sensors.throttle_fault_bits &
+         (ems::drv::THROTTLE_FAULT_ETB_TPS1 |
+          ems::drv::THROTTLE_FAULT_ETB_TPS2 |
+          ems::drv::THROTTLE_FAULT_ETB_PLAUS)) != 0u;
+    const uint16_t tps_for_map = (etb_harness_present != 0u && !etb_tps_fault)
         ? sensors.etb_tps_pct_x10
         : sensors.app_pct_x10;
     // Healthy sensor -> sensor; sensor_valid=false on MAP fault -> model only (fallback 1 bar not trusted).
@@ -325,12 +332,7 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
         s_prev_tooth = snap.tooth_index;
     }
 
-    const bool etb_fault =
-        (etb_harness_present != 0u) &&
-        ((sensors.throttle_fault_bits &
-          (ems::drv::THROTTLE_FAULT_ETB_TPS1 |
-           ems::drv::THROTTLE_FAULT_ETB_TPS2 |
-           ems::drv::THROTTLE_FAULT_ETB_PLAUS)) != 0u);
+    const bool etb_fault = (etb_harness_present != 0u) && etb_tps_fault;
     const uint16_t lambda_x1000 = in.lambda_x1000;
     const bool lambda_valid = in.lambda_valid;
     const uint16_t lambda_target_x1000_gate =

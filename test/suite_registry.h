@@ -214,6 +214,7 @@ void test_dfco_entry_shaped_by_clt(void);
 void test_idle_spark_error_curve(void);
 void test_engine_calc_overrun_retard(void);
 void test_engine_calc_antijerk_tip_in(void);
+void test_engine_calc_tpsdot_source_on_etb_fault(void);
 void test_engine_calc_pw_drop_limit(void);
 void test_engine_calc_dwell_floor(void);
 void test_engine_calc_bench_lambda_closes_loop(void);

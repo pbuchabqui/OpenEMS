@@ -320,6 +320,7 @@ test_sensors_bench_app_fixed();
     test_idle_spark_error_curve();
     test_engine_calc_overrun_retard();
     test_engine_calc_antijerk_tip_in();
+    test_engine_calc_tpsdot_source_on_etb_fault();
     test_engine_calc_pw_drop_limit();
     test_engine_calc_dwell_floor();
 test_engine_calc_bench_lambda_closes_loop();

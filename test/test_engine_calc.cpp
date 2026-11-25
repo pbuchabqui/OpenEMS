@@ -304,6 +304,38 @@ void test_engine_calc_antijerk_tip_in(void) {
     tables_restore();
 }
 
+void test_engine_calc_tpsdot_source_on_etb_fault(void) {
+    section("engine_calc: TPSdot (AE) segue a lâmina do ETB; com falha do TPS do ETB cai no pedal");
+    const uint8_t sv_harness = etb_harness_present;
+    etb_harness_present = 1u;
+    tables_flat(60, 1000, 22);   // uma vez: tables_flat guarda as tabelas atuais para tables_restore
+    auto tip_in = [&](bool etb_tps_fault) {
+        reset_all();
+        uint32_t t = 1000u;
+        run(t, 1.0, 3000u, 60u, 100u);
+        int16_t peak = 0;
+        for (int i = 0; i < 25; ++i) {                    // 50 ms: pedal 10 % → 60 %
+            t += 2u;
+            const uint16_t app = static_cast<uint16_t>(100 + i * 20);
+            EngineCalcIn in = input_at(t, 3000u, 60u, app);
+            if (etb_tps_fault) {
+                in.sensors.etb_tps_pct_x10 = 0u;          // o driver publica 0 com o TPS do ETB em falha
+                in.sensors.throttle_fault_bits = ems::drv::THROTTLE_FAULT_ETB_TPS1;
+            } else {
+                in.sensors.etb_tps_pct_x10 = app;         // lâmina acompanha o pedal
+            }
+            engine_calc_step(in);
+            if (map_get_tpsdot_x10() > peak) { peak = map_get_tpsdot_x10(); }
+        }
+        return peak;
+    };
+    CHECK_TRUE(tip_in(false) > 0, "ETB saudável: TPSdot positivo no tip-in (segue a lâmina)");
+    CHECK_TRUE(tip_in(true) > 0, "TPS do ETB em falha: TPSdot ainda positivo (cai no pedal)");
+    etb_harness_present = sv_harness;
+    reset_all();
+    tables_restore();
+}
+
 void test_engine_calc_dwell_floor(void) {
     section("engine_calc: dwell has a 0.5 ms floor even with a zeroed table");
     uint16_t saved[kIgnitionDwellTableSize];
