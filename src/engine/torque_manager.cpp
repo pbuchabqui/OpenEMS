@@ -107,6 +107,7 @@ static uint8_t  g_tc_flare_armed = 0u;
 static uint8_t  g_tc_dot_seeded = 0u;
 static uint16_t g_tc_ext_slip_x10  = 0u;     // external slip; 0 = none
 static uint8_t  g_tc_ext_slip_valid = 0u;
+static uint32_t g_tc_ext_slip_ms = 0u;       // P3: timestamp p/ expiração (fonte CAN que pare de transmitir)
 static uint8_t  g_launch_active_latched = 0u;
 static uint16_t g_tc_reduction_latched = 0u;
 static uint32_t g_tc_slew_acc = 0u;   // resto fracionário do slew de redução do TC
@@ -177,6 +178,7 @@ void torque_manager_reset() noexcept {
 void torque_tc_set_external_slip_pct_x10(uint16_t slip_pct_x10) noexcept {
     g_tc_ext_slip_x10 = (slip_pct_x10 > 1000u) ? 1000u : slip_pct_x10;
     g_tc_ext_slip_valid = 1u;
+    g_tc_ext_slip_ms = ::millis();   // P3
 }
 
 void torque_idle_set_ac_load(uint8_t on) noexcept {
@@ -480,6 +482,14 @@ TorqueOutput torque_manager_update(
         g_can_wheel_kmh   = have_whl ? whl_kmh : 0u;
 
         uint16_t slip_x10 = 0u;
+        // P3: slip externo expira se a fonte CAN deixar de transmitir — antes ficava
+        // válido até clear explícito (corte de TC permanente se a fonte parasse).
+        constexpr uint32_t kTcExtSlipTimeoutMs = 500u;
+        if (g_tc_ext_slip_valid != 0u &&
+            (::millis() - g_tc_ext_slip_ms) >= kTcExtSlipTimeoutMs) {
+            g_tc_ext_slip_valid = 0u;
+            g_tc_ext_slip_x10 = 0u;
+        }
         if (g_tc_ext_slip_valid != 0u) {
             slip_x10 = g_tc_ext_slip_x10;
         } else if (en && have_whl && have_veh && app >= app_min && rpm >= rpm_min) {

@@ -254,7 +254,11 @@ bool can0_rx_pop(CanFrame& out) noexcept {
     // como `extended` para serem descartados pelos consumidores (que só tratam 11 bits).
     const bool xtd = ((w0 >> 30) & 1u) != 0u;
     const bool rtr = ((w0 >> 29) & 1u) != 0u;
-    out.extended = xtd || rtr;
+    // P3: FDF (w1 bit 21) = frame CAN FD. O barramento é clássico; um FD com DLC>8 era
+    // truncado para 8 e apresentado como clássico. Marca como extended → consumidores
+    // (só 11 bits clássico) descartam.
+    const bool fdf = ((w1 >> 21) & 1u) != 0u;
+    out.extended = xtd || rtr || fdf;
     out.id = xtd ? (w0 & 0x1FFFFFFFu) : ((w0 >> 18) & 0x7FFu);
     const uint8_t dlc_raw = static_cast<uint8_t>((w1 >> 16) & 0xFu);
     out.dlc = (dlc_raw > 8u) ? 8u : dlc_raw;

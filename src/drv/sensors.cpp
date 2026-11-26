@@ -143,6 +143,7 @@ static uint16_t g_etb_plaus_bad_ms = 0u;
 
 static uint16_t g_tps_buf[4]  = {};
 static uint8_t  g_tps_pos     = 0u;
+static bool     g_tps_seeded  = false;   // P3: semeia o anel na 1ª amostra (não média com zeros)
 
 static uint16_t g_clt_buf[8]  = {};
 static uint8_t  g_clt_pos     = 0u;
@@ -204,6 +205,8 @@ inline void reset_state() noexcept {
 
     g_map_filt  = 0u;
     g_map_filt_seeded = false;
+    g_tps_seeded = false;   // P3
+    g_tps_pos = 0u;
     g_app_plaus_bad_ms = 0u;
     g_etb_plaus_bad_ms = 0u;
 
@@ -525,7 +528,14 @@ inline void sample_fast_channels() noexcept {
         g_map_filt = iir(g_map_filt, map_raw, 3, 10);
     }
 
-    g_tps_buf[g_tps_pos] = tps_raw;
+    // P3: semeia o anel do TPS na 1ª amostra — antes as primeiras 3 amostras rápidas
+    // faziam média com zeros e o TPS lia baixo ~¼ de volta após o boot (o MAP já semeia).
+    if (!g_tps_seeded) {
+        for (uint8_t i = 0u; i < 4u; ++i) { g_tps_buf[i] = tps_raw; }
+        g_tps_seeded = true;
+    } else {
+        g_tps_buf[g_tps_pos] = tps_raw;
+    }
     g_tps_pos = static_cast<uint8_t>((g_tps_pos + 1u) & 0x3u);
 
     apply_fault(SensorId::MAP, map_raw);

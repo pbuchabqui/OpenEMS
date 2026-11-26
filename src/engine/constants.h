@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "engine/engine_config.h"   // P3: kCylinderCount fonte única em engine::cfg
 
 namespace ems::engine {
 
@@ -23,8 +24,8 @@ inline constexpr uint16_t kTeethPerRev60_2 = 60u;
 /** Actual physical teeth (60 - 2 missing) */
 inline constexpr uint16_t kRealTeeth60_2 = 58u;
 
-/** Number of cylinders in engine */
-inline constexpr uint8_t kCylinderCount = 4u;
+/** Number of cylinders — alias da fonte única em engine::cfg (P3: evita divergência). */
+inline constexpr uint8_t kCylinderCount = cfg::kCylinderCount;
 
 /** Crank degrees per engine cycle (4-stroke) */
 inline constexpr uint32_t kCrankDegreesPerCycle = 720u;
@@ -60,20 +61,11 @@ inline constexpr int16_t kCltDefaultLimpHomeX10 = 900;
 // Flash Memory Timing (from STM32H562 errata ES0565)
 // ============================================================================
 
-/** Maximum flash sector erase time in microseconds */
-inline constexpr uint32_t kFlashEraseMaxTimeUs = 5000u;
-
-/** Maximum flash word program time in microseconds */
-inline constexpr uint32_t kFlashProgramMaxTimeUs = 200u;
-
-/** First flash operation after power-on CPU freeze time in microseconds */
-inline constexpr uint32_t kFlashFirstOpFreezeTimeUs = 120u;
-
-/** Minimum interval between calibration saves in milliseconds */
-inline constexpr uint32_t kCalibSaveMinIntervalMs = 10000u;
-
-/** Delay before saving runtime seed after engine stop in milliseconds */
-inline constexpr uint32_t kRuntimeSeedSaveDelayMs = 2000u;
+// Flash Memory Timing — referência da errata ES0565 (STM32H562). P3: estes valores
+// NÃO são usados pelo código (eram constantes mortas que pareciam normativas). O timeout
+// real de espera da flash é kFlashWaitTimeout (flash.cpp, em iterações). Mantidos só como
+// comentário de referência: erase setor ≤ 5000 µs; program flash-word ≤ 200 µs; freeze
+// CPU na 1ª operação após power-on ~120 µs. Intervalos de save são geridos noutro sítio.
 
 // ============================================================================
 // ADC Recovery Constants

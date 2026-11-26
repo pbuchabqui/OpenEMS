@@ -173,6 +173,9 @@ void engine_calc_reset() noexcept {
     spark_skip_reset();
 }
 
+// P3: expõe o limp de sensor para a palavra de status (STATUS_LIMP_MODE).
+bool engine_calc_limp_active() noexcept { return s_out.limp_active; }
+
 const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
     const ems::drv::CkpSnapshot& snap = in.snap;
     const ems::drv::SensorData& sensors = in.sensors;

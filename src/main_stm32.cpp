@@ -162,6 +162,16 @@ static inline uint16_t build_status_bits(const ems::drv::CkpSnapshot& snap,
     if (ems::engine::torque_manager_get_tc_reduction() > 0u) {
         status |= ems::app::STATUS_TC_ACTIVE;
     }
+    // P3: liga os bits que estavam definidos mas nunca escritos (dash não via limp/learn).
+    if (ems::engine::engine_calc_limp_active()) {
+        status |= ems::app::STATUS_LIMP_MODE;
+    }
+    if (ems::engine::etb_control_follow_fault()) {
+        status |= ems::app::STATUS_ETB_LIMP;
+    }
+    if (ems::engine::xtau_is_learning()) {
+        status |= ems::app::STATUS_XTAU_LEARN;
+    }
     return status;
 }
 

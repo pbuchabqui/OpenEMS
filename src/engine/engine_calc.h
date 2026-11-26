@@ -39,5 +39,6 @@ struct EngineCalcOut {
 
 const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept;
 void engine_calc_reset() noexcept;
+bool engine_calc_limp_active() noexcept;   // P3: limp de sensor p/ STATUS_LIMP_MODE
 
 }  // namespace ems::engine

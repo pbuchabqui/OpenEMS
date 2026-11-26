@@ -647,12 +647,21 @@ void ui_rx_byte(uint8_t byte) noexcept {
 
 void ui_process() noexcept {
     // Auto-learn: flush VE → flash se pedido e RPM seguro (nunca em alta rotação).
+    // P3: backoff em caso de falha — antes re-tentava a cada passagem (~2 ms, erase+program
+    // síncrono), desgastando a flash e carregando o loop. Após falha espera ~2 s.
     if (ems::engine::fuel_ltft_ve_burn_pending() &&
         ems::engine::ltft_apply_burn_ve != 0u &&
         burn_rpm_safe()) {
-        sync_page_from_table(0x01u);
-        if (burn_page_to_flash(0x01u)) {
-            ems::engine::fuel_ltft_ve_burn_clear();
+        static uint16_t s_retry_delay = 0u;
+        if (s_retry_delay > 0u) {
+            --s_retry_delay;
+        } else {
+            sync_page_from_table(0x01u);
+            if (burn_page_to_flash(0x01u)) {
+                ems::engine::fuel_ltft_ve_burn_clear();
+            } else {
+                s_retry_delay = 1000u;   // ~2 s a ~2 ms/passagem
+            }
         }
     }
 
