@@ -275,7 +275,7 @@ modular o período do dente dentro da volta (ferramenta a estender, ou motor rea
 
 1. **B1** (GPDMA) — decisivo, barreira de segurança dos dados ADC; fazer primeiro.
 2. **B2** (máscara flash/REQSEL) — documental, rápido, complementa B1.
-3. **B4** (NTC) e **B5** (ADC recal) — confirmação de hardware/silício, baixo risco.
+3. **B4** (NTC) e **B5** (ADC recal) — confirmação de hardware e silício, baixo risco.
 4. **B3** (MAP fallback) — calibração, precisa de WBO2/motor ou simulador.
 5. **B7** (knock) e **B8** (compressão) — validação, parcialmente limitados sem motor.
 6. **B6** (NVM A/B) — projeto dedicado, maior risco; branch + testes host antes da bancada.
