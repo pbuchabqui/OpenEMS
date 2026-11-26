@@ -201,14 +201,15 @@ uint16_t map_estimator_update(uint16_t map_sensor_bar_x100,
                               uint32_t rpm_x10,
                               int16_t iat_x10,
                               bool sensor_valid) noexcept {
-    // Range + explicit fault from main (MAP DTC / ADC fail) — never trust fallback.
+    // Falha explícita do main (DTC de MAP / ADC, detectada no driver em contagens ADC com debounce)
+    // + guarda de faixa para quem chamar sem o clamp de engine_calc (que já limita o sensor a
+    // 10..300, então por esse caminho um MAP saturado só vira falha pelo DTC) — nunca confiar no fallback.
     const bool range_ok = (map_sensor_bar_x100 >= 10u && map_sensor_bar_x100 <= 300u);
     const bool sensor_ok = sensor_valid && range_ok;
+    // Mode label (telemetry): 0 = sensor, 2 = model only (sensor fault or out of range).
+    g_map_state.estimator_mode = sensor_ok ? 0u : 2u;
     if (sensor_ok) {
         g_map_state.map_sensor_bar_x100 = map_sensor_bar_x100;
-    } else {
-        // Sensor fault or out of range: model-only (gain_q8 → 0 below).
-        g_map_state.estimator_mode = 2u;
     }
     
     // Atualiza histórico de TPS e calcula derivada
@@ -222,8 +223,13 @@ uint16_t map_estimator_update(uint16_t map_sensor_bar_x100,
     
     // Sensor válido: a saída é o sensor. O modelo não é calibrado para o motor; contra a planta
     // do coletor (test/sim/precision_manifold.cpp) misturá-lo em transiente dava erro 1,5-2,2x
-    // maior que o sensor cru. O modelo só assume com o sensor inválido (gain 0 → modelo puro).
-    const uint16_t gain_q8 = sensor_ok ? 256u : 0u;
+    // maior que o sensor cru. O modelo só assume com o sensor inválido e não corre antes disso
+    // (nem acumula resto), para a falha partir da última leitura boa.
+    if (sensor_ok) {
+        g_map_delta_remainder_q8 = 0;
+        g_map_state.map_estimated_bar_x100 = map_sensor_bar_x100;   // já em 10..300 (range_ok)
+        return g_map_state.map_estimated_bar_x100;
+    }
 
     // Modelo termodinâmico de continuidade: dP/dt ∝ (fluxo_admissão - fluxo_motor) / VolumeColetor
     // Baro from fuel barometric compensation (key-on MAP / cal).
@@ -256,26 +262,8 @@ uint16_t map_estimator_update(uint16_t map_sensor_bar_x100,
         static_cast<uint16_t>(map_predicted > 0 ? map_predicted : 0),
         10u, 300u);
     
-    // Complementary filter. When !sensor_ok, gain_q8=0 → pure model (ignore
-    // railed/fallback reading passed as map_sensor_bar_x100).
-    const uint16_t sensor_for_blend = sensor_ok
-        ? map_sensor_bar_x100
-        : g_map_state.map_estimated_bar_x100;
-    // One rounded division: flooring the two terms separately biased the
-    // steady estimate up to 1 kPa below the sensor (3 % fuel at idle).
-    const int32_t map_filtered = (static_cast<int32_t>(sensor_for_blend) *
-                                  static_cast<int32_t>(gain_q8) +
-                                  static_cast<int32_t>(map_predicted_clamped) *
-                                  static_cast<int32_t>(256u - gain_q8) + 128) / 256;
-    
-    g_map_state.map_estimated_bar_x100 = clamp_u16(
-        static_cast<uint16_t>(map_filtered), 10u, 300u);
-
-    // Mode label (telemetry): 0 = sensor, 2 = model only (set above when the sensor is invalid).
-    if (sensor_ok) {
-        g_map_state.estimator_mode = 0u;
-    }
-
+    // Sensor inválido: modelo puro (ignora a leitura travada/fallback em map_sensor_bar_x100).
+    g_map_state.map_estimated_bar_x100 = map_predicted_clamped;
     return g_map_state.map_estimated_bar_x100;
 }
 

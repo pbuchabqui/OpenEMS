@@ -81,6 +81,8 @@ bool     adc_is_recovering() noexcept;
 bool     adc_recovery_failed() noexcept;
 uint32_t adc_get_timeout_count() noexcept;
 uint32_t adc_get_recovery_retries() noexcept;
+// R1/SEN-5: erros DMA (canal desabilitado, amostras congeladas) — para diagnóstico.
+uint32_t adc_get_dma_fault_count() noexcept;
 
 #if defined(EMS_HOST_TEST)
 void     adc_test_set_raw_primary(AdcPrimaryChannel ch, uint16_t raw) noexcept;
@@ -90,6 +92,7 @@ void     adc_test_set_recovering(bool recovering) noexcept;
 void     adc_test_set_recovery_failed(bool failed) noexcept;
 void     adc_test_set_timeout_count(uint32_t count) noexcept;
 void     adc_test_set_recovery_retries(uint32_t retries) noexcept;
+void     adc_test_set_dma_fault_count(uint32_t count) noexcept;
 #endif
 
 }  // namespace ems::hal

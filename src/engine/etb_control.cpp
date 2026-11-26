@@ -163,6 +163,10 @@ void etb_control_loop(float pedal, float rpm, float dt) {
     if (fault != ETB_DRV_OK) {
         g_data.fault_count++;
         etb_enter_limp_mode();
+        // SEG-3: corta o PWM antes de sair — o return antecipado deixava o último
+        // PWM aplicado para sempre contra o batente com TPS inválido (o fault
+        // persiste e o loop retorna cedo todos os ticks).
+        etb_driver_shutdown();
         return;
     }
 
@@ -268,12 +272,20 @@ namespace ems::engine {
 
 static int32_t g_integrator_x10 = 0;
 static int16_t g_prev_error_x10 = 0;
+// SEG-3: resto fracionário do integrador (ki_inc truncava a 0 para |erro|<6,3%)
+// e filtro IIR do derivativo (α=0,2).
+static int32_t g_ki_rem = 0;
+static int32_t g_deriv_filt_x10 = 0;
 // Watchdog de seguimento: borboleta que não segue o alvo (travada, ponte com polaridade
 // invertida, realimentação trocada) deixava o PID saturado em ±100% para sempre.
 constexpr int16_t  kFollowErrX10 = 200;    // erro >= 20%
 constexpr int16_t  kFollowSatX10 = 900;    // com saída >= 90%
 constexpr uint16_t kFollowTripMs = 1500u;  // por 1,5 s seguido (partida com tensão caída não deve disparar)
+// SEG-4: saturação sustentada sozinha também dispara (ponto cego: erro 10–19,9%
+// satura P mas nunca atingia os 20% do timer acima). 4 s — transientes não duram tanto.
+constexpr uint16_t kFollowSatTripMs = 4000u;
 static uint16_t g_follow_ms = 0u;
+static uint16_t g_follow_sat_ms = 0u;
 static bool     g_prev_error_valid = false;   // 1ª amostra após reset não gera "chute" de derivativo
 static bool     g_follow_fault = false;
 static uint16_t g_follow_tps_at_trip = 0u;
@@ -294,6 +306,9 @@ void etb_control_reset() noexcept {
     g_prev_error_x10 = 0;
     g_prev_error_valid = false;
     g_follow_ms = 0u;
+    g_follow_sat_ms = 0u;
+    g_ki_rem = 0;
+    g_deriv_filt_x10 = 0;
 }
 
 bool etb_control_follow_fault() noexcept { return g_follow_fault; }
@@ -301,6 +316,7 @@ bool etb_control_follow_fault() noexcept { return g_follow_fault; }
 void etb_control_follow_fault_clear() noexcept {
     g_follow_fault = false;
     g_follow_ms = 0u;
+    g_follow_sat_ms = 0u;
     g_follow_tps_valid = false;
     g_follow_rearm_used = false;
     g_follow_stop_timing = false;
@@ -372,15 +388,39 @@ EtbControlState etb_control_update(uint16_t target_pct_x10,
     const int32_t ki_x10 = static_cast<int32_t>(etb_ki_x10);
     const int32_t kd_x10 = static_cast<int32_t>(etb_kd_x10);
 
-    int32_t output_x10 = (kp_x10 * static_cast<int32_t>(error_x10)) / 10;
+    const int32_t p_x10 = (kp_x10 * static_cast<int32_t>(error_x10)) / 10;
 
-    // Anti-windup: saturação em P+I (não só P).
+    // ── D (SEG-3) ──
+    // Escala corrigida: kd_x10 em milésimos de segundo (Kd_s = kd_x10/1000).
+    // O divisor /10 anterior dava Kd_s = kd_x10/10 (4.0 s com o default 40) —
+    // 80× o path float de host (0.05 s): 0,1% de Δerro saturava a ponte H.
+    // /1000 dá 0.040 s com o mesmo default. Filtro IIR leve (α=0,2) no derivativo.
+    if (!g_prev_error_valid) {
+        g_prev_error_x10 = error_x10;
+        g_prev_error_valid = true;
+    }
+    int32_t d_x10 = 0;
     if (period_ms > 0u) {
-        const int32_t ki_inc = (ki_x10 * static_cast<int32_t>(error_x10)
-                                * static_cast<int32_t>(period_ms)) / 1000;
+        const int32_t deriv = ((static_cast<int32_t>(error_x10) - g_prev_error_x10)
+                               * 1000) / static_cast<int32_t>(period_ms);
+        g_deriv_filt_x10 = (g_deriv_filt_x10 * 8 + deriv * 2) / 10;
+        // int64: kd × deriv passava de int32 com ganho alto e erro em degrau.
+        const int64_t d_term = (static_cast<int64_t>(kd_x10) * g_deriv_filt_x10) / 1000;
+        d_x10 = static_cast<int32_t>(clamp_i64(d_term, -100000, 100000));
+    }
+    g_prev_error_x10 = error_x10;
+
+    // ── I com resto fracionário (SEG-3/M1) + anti-windup em P+I+D ──
+    // ki_inc = ki×err×dt/1000 truncava a 0 para |erro| < 6,3% (a 2 ms) → ação
+    // integral nula em erro pequeno, offset permanente. O resto acumula entre ticks.
+    if (period_ms > 0u) {
+        const int32_t num = ki_x10 * static_cast<int32_t>(error_x10)
+                            * static_cast<int32_t>(period_ms) + g_ki_rem;
+        const int32_t ki_inc = num / 1000;
+        g_ki_rem = num - ki_inc * 1000;
         const int32_t raw_i = g_integrator_x10 + ki_inc;
         const int32_t candidate_i = (raw_i > 2000) ? 2000 : (raw_i < -2000 ? -2000 : raw_i);
-        const int32_t candidate_out = output_x10 + candidate_i;
+        const int32_t candidate_out = p_x10 + candidate_i + d_x10;
         const bool saturating = (candidate_out >  1000 && error_x10 > 0) ||
                                 (candidate_out < -1000 && error_x10 < 0);
         if (!saturating) {
@@ -388,21 +428,8 @@ EtbControlState etb_control_update(uint16_t target_pct_x10,
         }
     }
     g_integrator_x10 = clamp_i16(static_cast<int32_t>(g_integrator_x10), -2000, 2000);
-    output_x10 += g_integrator_x10;
 
-    if (!g_prev_error_valid) {
-        g_prev_error_x10 = error_x10;
-        g_prev_error_valid = true;
-    }
-    if (period_ms > 0u) {
-        const int32_t deriv = ((static_cast<int32_t>(error_x10) - g_prev_error_x10)
-                               * 1000) / static_cast<int32_t>(period_ms);
-        // int64: kd × deriv passava de int32 com ganho alto e erro em degrau.
-        const int64_t d_term = (static_cast<int64_t>(kd_x10) * deriv) / 10;
-        output_x10 = static_cast<int32_t>(
-            clamp_i64(static_cast<int64_t>(output_x10) + d_term, -100000, 100000));
-    }
-    g_prev_error_x10 = error_x10;
+    int32_t output_x10 = p_x10 + static_cast<int32_t>(g_integrator_x10) + d_x10;
 
     out.output_pct_x10     = clamp_i16(output_x10, -1000, 1000);
     out.position_error_x10 = error_x10;
@@ -412,20 +439,29 @@ EtbControlState etb_control_update(uint16_t target_pct_x10,
                                                                           : out.output_pct_x10);
     if (abs_err >= kFollowErrX10 && abs_out >= kFollowSatX10) {
         g_follow_ms = static_cast<uint16_t>(g_follow_ms + period_ms);
-        if (g_follow_ms >= kFollowTripMs) {
-            if (!g_follow_fault) {
-                g_follow_tps_at_trip = measured_pct_x10;
-                g_follow_tps_valid = true;
-                g_follow_awaiting_good = false;
-                g_follow_good_ms = 0u;
-                g_follow_dtc_clear_ready = false;
-            }
-            g_follow_fault = true;
-            out.active = false;
-            out.output_pct_x10 = 0;
-        }
     } else {
         g_follow_ms = 0u;
+    }
+    // SEG-4: saturação sustentada sozinha também dispara — fecha o ponto cego
+    // (lâmina travada a 10–19,9% do alvo: P satura ≥90% mas erro <20% nunca
+    // acumulava o timer acima → PWM 100% para sempre, sem sobrecorrente).
+    if (abs_out >= kFollowSatX10) {
+        g_follow_sat_ms = static_cast<uint16_t>(g_follow_sat_ms + period_ms);
+    } else {
+        g_follow_sat_ms = 0u;
+    }
+    if (!g_follow_fault &&
+        (g_follow_ms >= kFollowTripMs || g_follow_sat_ms >= kFollowSatTripMs)) {
+        g_follow_tps_at_trip = measured_pct_x10;
+        g_follow_tps_valid = true;
+        g_follow_awaiting_good = false;
+        g_follow_good_ms = 0u;
+        g_follow_dtc_clear_ready = false;
+        g_follow_fault = true;
+    }
+    if (g_follow_fault) {
+        out.active = false;
+        out.output_pct_x10 = 0;
     }
     if (g_follow_awaiting_good && !g_follow_fault) {
         if (abs_err < kFollowErrX10) {

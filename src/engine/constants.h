@@ -99,8 +99,21 @@ inline constexpr uint32_t kMaxDwellTimeMs = 8u;
 // Fault gating (limp_gating) — 0-threshold knobs stay off for benches
 // ============================================================================
 
-inline constexpr uint16_t kBoostCutMapBarX100 = 0u;
+// Backstop ABSOLUTO de overboost (SEG-1): independente do alvo e do atuador WG.
+// 2.5 bar abs fica acima de qualquer alvo são (tabela default ≤ 1.75 bar) e nunca
+// dispara num motor atmosférico/bancada (MAP ≤ ~1.05 bar); bancada com estimulação
+// de MAP acima disto usa o bit PROTECT de boost. 0 desliga (só por tune explícito).
+inline constexpr uint16_t kBoostCutMapBarX100 = 250u;
 inline constexpr uint16_t kBoostCutHystBarX100 = 20u;
+// Teto são por célula da tabela de alvo de boost (página 0x09), no boot e no apply.
+inline constexpr uint16_t kBoostTargetMaxBarX1000 = 3000u;
+// Overtemp crítico corta com o motor a girar, mesmo ao ralenti (SEG-2): o limiar
+// de rpm do óleo (kOilProtectRpmX10) não se aplica aqui — junta > stall.
+inline constexpr uint32_t kOvertempProtectRpmX10 = 0u;
+// SEG-6: faixa sã do avanço de crank (graus). Um escalar mal calibrado não pode
+// chegar ao backstop do agendador (+60° BTDC em crank = kickback no arranque).
+inline constexpr int16_t kCrankSparkMinDeg = -5;
+inline constexpr int16_t kCrankSparkMaxDeg = 15;
 inline constexpr uint16_t kOilMinAfterStartBarX1000 = 1500u;
 inline constexpr uint32_t kOilAfterStartTimeoutMs = 5000u;
 inline constexpr uint32_t kOilRunningTimeoutMs = 500u;

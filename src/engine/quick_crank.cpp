@@ -104,8 +104,14 @@ uint16_t sanitized_crank_enter_rpm_x10() noexcept {
         enter_rpm = 1000u;
     }
     const uint16_t exit_rpm = sanitized_crank_exit_rpm_x10();
-    if (enter_rpm > exit_rpm) {
-        enter_rpm = exit_rpm;
+    // SPK-6: enter tem de ficar abaixo de exit por uma margem — enter==exit colapsava
+    // a histerese e o crank chatterava a cada 2 ms no rpm de fronteira (spark alternava
+    // crank/tabela, fuel alternava mult crank/running). 50 x10 = 5 RPM de banda mínima.
+    constexpr uint16_t kCrankHystMarginX10 = 50u;
+    const uint16_t enter_ceiling = (exit_rpm > kCrankHystMarginX10)
+        ? static_cast<uint16_t>(exit_rpm - kCrankHystMarginX10) : 0u;
+    if (enter_rpm > enter_ceiling) {
+        enter_rpm = enter_ceiling;
     }
     return enter_rpm;
 }

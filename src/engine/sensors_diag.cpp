@@ -26,6 +26,20 @@ void sensors_diag_poll() noexcept {
     } else {
         DiagnosticManager::clear_fault_if_not_critical(DiagnosticCode::ADC_RECOVERY_FAILED);
     }
+
+    // R1/SEN-5: erros DMA do ADC (canal desabilitado pelo hardware, amostras congeladas
+    // parecendo válidas) eram só contados em g_adc_dma_faults, sem DTC. O rearm em
+    // adc_idle_poll recupera os canais; aqui torna-se a falha visível no diagnóstico.
+    {
+        const uint32_t dma_faults = ems::hal::adc_get_dma_fault_count();
+        static uint32_t s_last_dma_faults = 0u;
+        if (dma_faults != s_last_dma_faults) {
+            s_last_dma_faults = dma_faults;
+            DiagnosticManager::report_fault(DiagnosticCode::ADC_DMA_FAULT, FaultSeverity::WARNING,
+                                            static_cast<uint16_t>(dma_faults), 0u);
+        }
+    }
+
     if (adc_failed || adc_recovering) {
         // Sem leitura confiável de MAP/TPS: a ISR já aplicou o fallback. Não avalia faixa nem plausibilidade
         // (os dados de fallback não são medição).

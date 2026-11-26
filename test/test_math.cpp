@@ -440,6 +440,10 @@ void test_math_misfire_threshold(void) {
 
     misfire_init();
     misfire_reset();
+    // SPK-2: misfire_on_tooth agora também inibe pela máscara de injeção. Limpa o
+    // estado do scheduler (máscaras de corte deixadas por testes anteriores) para
+    // isolar o teste de threshold.
+    ecu_sched_test_reset();
 
     const uint32_t normal_ns = kNormalPeriod * 16u;   // 160000 ns
     const uint32_t slow_1_2  = static_cast<uint32_t>(normal_ns * 12u / 10u);  // 192000 ns
@@ -483,6 +487,71 @@ void test_math_misfire_threshold(void) {
     const uint32_t threshold_check = (static_cast<uint64_t>(kMisfireWindowTeeth) *
                                        normal_ns * kMisfireThresholdQ8) >> 8u;
     CHECK_EQ(threshold_check, 1793750u, "threshold = predicted_sum × 287/256 = 1793750");
+}
+
+void test_math_misfire_fuel_cut_inhibit(void) {
+    using namespace ems::engine;
+    section("MATH (SPK-2): corte fuel-only inibe misfire (sem falso positivo)");
+    misfire_init();
+    misfire_reset();
+    ecu_sched_test_reset();
+    const uint32_t normal_ns = kNormalPeriod * 16u;
+    const uint32_t slow_1_2  = static_cast<uint32_t>(normal_ns * 12u / 10u);
+    auto feed = [&](uint32_t period_ns, uint32_t pred_ns) {
+        ems::drv::CkpSnapshot sn{};
+        sn.state = ems::drv::SyncState::FULL_SYNC;
+        sn.phase_A = true;
+        sn.tooth_period_ns = period_ns;
+        sn.predicted_tooth_period_ns = pred_ns;
+        for (uint8_t t = 0u; t < kMisfireWindowTeeth; ++t) {
+            sn.tooth_index = t;
+            ems::drv::misfire_on_tooth(sn);
+        }
+    };
+    // Sem corte: deteta misfire.
+    for (uint8_t w = 0u; w < kMisfireDebounceCycles; ++w) { feed(slow_1_2, normal_ns); }
+    CHECK_TRUE(misfire_get_event_count(0u) >= 1u, "sem corte: misfire deteta");
+    // Com corte de combustível (rev-limit fuel-only, inj mask bit0): não acumula.
+    misfire_reset();
+    ecu_sched_set_inj_inhibit_mask(0x01u);
+    for (uint8_t w = 0u; w < kMisfireDebounceCycles; ++w) { feed(slow_1_2, normal_ns); }
+    CHECK_EQ(misfire_get_event_count(0u), 0u, "SPK-2: corte fuel-only não gera falso misfire");
+    ecu_sched_set_inj_inhibit_mask(0u);
+    ecu_sched_test_reset();
+}
+
+void test_math_misfire_window_wrap(void) {
+    using namespace ems::engine;
+    section("MATH (SPK-1): janela de potência faz wrap no gap 60-2 (TDC no dente 50)");
+    const uint16_t saved_trig = cfg::g_eng_cfg.trigger_tooth0_engine_deg;
+    // Trigger 420° → TDC cyl0 em rel=300° → dente 50, fase A. Janela 50..57 (A) + 0..1 (B).
+    cfg::g_eng_cfg.trigger_tooth0_engine_deg = 420u;
+    misfire_rebuild_map();
+    misfire_reset();
+    ecu_sched_test_reset();
+    const uint32_t normal_ns = kNormalPeriod * 16u;
+    const uint32_t slow_1_2  = static_cast<uint32_t>(normal_ns * 12u / 10u);
+    auto feed_wrap = [&](uint32_t period_ns, uint32_t pred_ns) {
+        ems::drv::CkpSnapshot sn{};
+        sn.state = ems::drv::SyncState::FULL_SYNC;
+        sn.tooth_period_ns = period_ns;
+        sn.predicted_tooth_period_ns = pred_ns;
+        for (uint8_t t = 50u; t < 58u; ++t) {
+            sn.phase_A = true; sn.tooth_index = t;
+            ems::drv::misfire_on_tooth(sn);
+        }
+        for (uint8_t t = 0u; t < 2u; ++t) {   // wrap: dente 0/1 da revolução seguinte
+            sn.phase_A = false; sn.tooth_index = t;
+            ems::drv::misfire_on_tooth(sn);
+        }
+    };
+    for (uint8_t w = 0u; w < kMisfireDebounceCycles; ++w) { feed_wrap(slow_1_2, normal_ns); }
+    CHECK_TRUE(misfire_get_event_count(0u) >= 1u,
+               "SPK-1: janela com wrap no gap deteta misfire (antes: silenciosamente desativada)");
+    cfg::g_eng_cfg.trigger_tooth0_engine_deg = saved_trig;
+    misfire_rebuild_map();
+    misfire_reset();
+    ecu_sched_test_reset();
 }
 
 

@@ -24,6 +24,7 @@
 
 #include "engine/calibration.h"
 #include "engine/engine_config.h"
+#include "engine/ign_calc.h"
 
 #include <stdint.h>
 
@@ -126,9 +127,10 @@ void add_cylinder(uint8_t cyl, int32_t tdc, int32_t now, int32_t inj_ref,
 {
     int32_t adv = g_advance_x10 + static_cast<int32_t>(cyl_ign_trim_deg[cyl]) * 10 -
                   g_cyl_retard_x10[cyl];
-    // Mesma faixa do avanço total (-20°..+60°) depois de trim por cilindro e knock.
-    if (adv > 600) { adv = 600; }
-    if (adv < -200) { adv = -200; }
+    // Mesma faixa do avanço total depois de trim por cilindro e knock — constantes
+    // partilhadas com ign_calc (SEG-6: literais duplicados divergiam do contrato).
+    if (adv > kAdvanceMaxX10) { adv = kAdvanceMaxX10; }
+    if (adv < kAdvanceMinX10) { adv = kAdvanceMinX10; }
     const int32_t spark = wrap<kCycle>(tdc - adv - trig_off);
     table_add<kCycle>(spark - dwell_span, spark, now, kIgnCh[cyl], ECU_ACT_DWELL_START);
     table_add<kCycle>(spark - kArmLeadX10, spark, now, kIgnCh[cyl], ECU_ACT_SPARK);

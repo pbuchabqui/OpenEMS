@@ -124,6 +124,25 @@ void test_sensors_tick_100ms_clt_iat(void) {
              "pressão de óleo correta já na 1ª leitura");
 }
 
+void test_sensors_fault_cure_debounce(void) {
+    section("sensors (SEN-2): cura de falha analógica exige N amostras boas (debounce)");
+    using namespace ems::hal;
+    sensor_setup(); sensors_init();
+    constexpr uint8_t kCltBit = 1u << static_cast<uint8_t>(SensorId::CLT);
+    // 3 amostras más (4095 > 3800) → falha ativa.
+    adc_test_set_raw_secondary(AdcSecondaryChannel::CLT, 4095u);
+    for (int i = 0; i < 3; ++i) { sensors_test_tick_100ms(); }
+    CHECK_TRUE((sensors_get().fault_bits & kCltBit) != 0u, "3 más: falha CLT ativa");
+    // 1 amostra boa NÃO cura (antes curava → oscilação com conector intermitente).
+    adc_test_set_raw_secondary(AdcSecondaryChannel::CLT, 2000u);
+    sensors_test_tick_100ms();
+    CHECK_TRUE((sensors_get().fault_bits & kCltBit) != 0u, "SEN-2: 1 boa não cura (debounce)");
+    // Mais 2 boas (total 3 consecutivas) → cura.
+    sensors_test_tick_100ms();
+    sensors_test_tick_100ms();
+    CHECK_EQ(sensors_get().fault_bits & kCltBit, 0u, "3 boas consecutivas: cura");
+}
+
 // raw 2000, cal 0..4095 → 2000*1000/4095 = 488. A primeira amostra semeia o IIR.
 void test_sensors_tick_pedal_publishes(void) {
     section("sensors: sensors_tick_pedal publica ETB sem o tick de 100 ms");
@@ -471,6 +490,30 @@ void test_map_window_angular(void) {
             }
             CHECK_TRUE(ok, trig == 0u ? "slot = cilindro (gatilho 0°)" : "slot = cilindro (gatilho 636°)");
         }
+    }
+    // (c) Re-sync no meio de uma janela: a janela parcial (amostras da pior fase) não conta nem vira
+    //     "última janela"; o ciclo só completa com janelas inteiras.
+    {
+        map_window_reset();
+        ems::engine::map_window_enable   = 1u;
+        ems::engine::map_window_open_deg = 0u;
+        ems::engine::map_window_len_deg  = 180u;
+        ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg = 0u;
+        s.phase_A = true;
+        // Entra no dente 10 (ângulo de motor 60°, 60° dentro da janela do cil 3): o resto dessa janela vale 999.
+        for (uint16_t t = 10u; t < 58u; ++t) {
+            s.tooth_index = t;
+            map_window_on_tooth(s, (t < 30u) ? 999u : 500u);   // 999 em toda a janela parcial (eng < 180°)
+        }
+        s.phase_A = false;
+        for (uint16_t t = 0u; t < 58u; ++t) {
+            s.tooth_index = t;
+            map_window_on_tooth(s, 500u);
+        }
+        bool poisoned = (map_window_latest_bar_x1000() == 999u);
+        for (uint8_t c = 0u; c < 4u; ++c) { poisoned = poisoned || (map_window_slot_bar_x1000(c) == 999u); }
+        CHECK_FALSE(poisoned, "re-sync no meio da janela: média parcial descartada");
+        CHECK_EQ(map_window_cycles(), 0u, "re-sync no meio da janela: ciclo ainda incompleto");
     }
     ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg = ems::engine::cfg::kTriggerTooth0EngineDeg;
 

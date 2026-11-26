@@ -772,10 +772,10 @@ bool sync_table_from_page(uint8_t page) noexcept {
             // map_window.h antes de ligar num motor real.
             ems::engine::map_window_use_for_fuel = (g_page0[kPage0MapWindowOff + 1u] != 0u) ? 1u : 0u;
             std::memcpy(&ems::engine::map_window_open_deg, g_page0 + kPage0MapWindowOff + 2u, 2u);
-            if (ems::engine::map_window_open_deg >= 720u) {
-                ems::engine::map_window_open_deg =
-                    static_cast<uint16_t>(ems::engine::map_window_open_deg % 720u);
-            }
+            // Deslocamento sobre o TDC de admissão (0-179°): uma tune antiga (ângulo absoluto 0-719°) é
+            // reduzida módulo 180 em vez de mudar de cilindro; reler e regravar a calibração.
+            ems::engine::map_window_open_deg = static_cast<uint16_t>(
+                ems::engine::map_window_open_deg % 180u);
             uint16_t wlen = 0u;
             std::memcpy(&wlen, g_page0 + kPage0MapWindowOff + 4u, 2u);
             if (wlen != 0u) {
@@ -850,6 +850,13 @@ bool sync_table_from_page(uint8_t page) noexcept {
         std::memcpy(&ems::engine::crank_enter_rpm_x10,   p + 64, 2u);
         std::memcpy(&ems::engine::crank_exit_rpm_x10,    p + 66, 2u);
         std::memcpy(&ems::engine::crank_spark_deg,       p + 68, 2u);
+        // SEG-6: sanitize no apply, igual ao boot (caminho de crank sem clamp do módulo).
+        if (ems::engine::crank_spark_deg < ems::engine::kCrankSparkMinDeg) {
+            ems::engine::crank_spark_deg = ems::engine::kCrankSparkMinDeg;
+        }
+        if (ems::engine::crank_spark_deg > ems::engine::kCrankSparkMaxDeg) {
+            ems::engine::crank_spark_deg = ems::engine::kCrankSparkMaxDeg;
+        }
         std::memcpy(&ems::engine::crank_min_pw_us,       p + 70, 2u);
         std::memcpy(&ems::engine::crank_prime_tooth,     p + 72, 2u);
         std::memcpy(&ems::engine::crank_prime_max_pw_us, p + 74, 2u);
@@ -865,9 +872,26 @@ bool sync_table_from_page(uint8_t page) noexcept {
         std::memcpy(&ems::engine::spark_skip_window_rpm_x10, p + 16, 2u);
         ems::engine::spark_skip_max_q8 = p[18];
     } else if (page == 0x08u) {
-        std::memcpy(ems::engine::etb_pedal_map, g_page8_pedalmap, sizeof(g_page8_pedalmap));
+        // SEG-5: mesmos invariantes do boot — monotónico por modo, [0]=0, [9]=1000.
+        // Rejeição com restauro do buffer para o 'r' não servir dados incoerentes.
+        uint16_t map[4][10] = {};
+        std::memcpy(map, g_page8_pedalmap, sizeof(map));
+        if (!ems::engine::pedal_map_sanitize(map)) {
+            std::memcpy(g_page8_pedalmap, ems::engine::etb_pedal_map, sizeof(g_page8_pedalmap));
+            return false;
+        }
+        std::memcpy(ems::engine::etb_pedal_map, map, sizeof(map));
     } else if (page == 0x09u) {
         std::memcpy(ems::engine::boost_target_bar_x1000, g_page9_boost, sizeof(g_page9_boost));
+        // SEG-1: teto são por célula (3.0 bar abs). Alvo absurdo gravado não pode
+        // pedir boost acima do backstop absoluto nem dar a volta nas comparações.
+        for (auto& row : ems::engine::boost_target_bar_x1000) {
+            for (auto& v : row) {
+                if (v > ems::engine::kBoostTargetMaxBarX1000) {
+                    v = ems::engine::kBoostTargetMaxBarX1000;
+                }
+            }
+        }
     } else if (page == 0x0Du) {
         int16_t clt[ems::drv::kNtcCurvePoints];
         int16_t iat[ems::drv::kNtcCurvePoints];

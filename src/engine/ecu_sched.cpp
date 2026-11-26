@@ -68,6 +68,8 @@ volatile uint32_t g_cycle_schedule_drop_count = 0U;
 // Escrito pela ISR (arm_channel), lido pelo main loop (ecu_sched_dwell_watchdog).
 // volatile necessário: compilador não pode cachear em registo entre os dois contextos.
 static volatile uint32_t g_dwell_arm_tick[4]  = {0U, 0U, 0U, 0U};  // TIM5_CNT no arm de DWELL_START; 0 = inactivo
+// SYNC-5: dwell efetivamente usado no armamento (não o corrente na conclusão do pulso).
+static volatile uint32_t g_dwell_arm_dur[4]   = {0U, 0U, 0U, 0U};
 static volatile uint32_t g_dwell_wdog_ticks[4] = {0U, 0U, 0U, 0U};  // 1.4 × dwell_ticks no momento do arm
 static volatile uint32_t g_dwell_watchdog_count = 0U;
 
@@ -76,6 +78,8 @@ static volatile uint32_t g_dwell_watchdog_count = 0U;
 // Timeout: 1.2 × the queued pulse (min 2 ms) for angle-armed pulses; 36 ms
 // for force_output/prime/bench pulses (those clamp at 30 ms).
 static volatile uint32_t g_inj_open_tick[4]   = {0U, 0U, 0U, 0U};
+// SYNC-5: PW efetivamente usado no armamento (não o corrente na conclusão do pulso).
+static volatile uint32_t g_inj_arm_pw[4]      = {0U, 0U, 0U, 0U};
 static volatile uint32_t g_inj_wdog_ticks[4]  = {0U, 0U, 0U, 0U};
 static volatile uint32_t g_inj_watchdog_count = 0U;
 static constexpr uint32_t kInjOpenWdogHardTicks = ECU_SCHED_US_TO_TICKS(36000U);
@@ -523,8 +527,11 @@ static bool arm_channel(uint8_t ch, uint32_t target_cnv, uint8_t action)
     // multi-spark are the same combustion — reopening would call
     // knock_cycle_complete() early and reset knock_count. Gate is a
     // runtime `if` so both PRESENT states stay compiled.
+    // SPK-5: sem janela de knock em crank — combustão errática de arranque + ruído
+    // mecânico contavam como knock → até 10° de retard live durante a partida.
     if (is_inj == 0U && action == ECU_ACT_DWELL_START &&
-        EMS_KNOCK_HW_PRESENT && si::g_knock_sequential != 0U) {
+        EMS_KNOCK_HW_PRESENT && si::g_knock_sequential != 0U &&
+        !ems::engine::is_cranking()) {
         const uint8_t knock_cyl = static_cast<uint8_t>(7U - ch);
         if (!ems::engine::knock_window_open_for(knock_cyl)) {
             ems::engine::knock_window_cycle_end();
@@ -576,11 +583,16 @@ static void end_active_outputs_on_time(void)
     for (uint8_t cyl = 0U; cyl < 4U; ++cyl) {
         const uint32_t dwell_on = g_dwell_arm_tick[cyl];
         if (dwell_on != 0U && !deassert_queued(si::kIgnCh[cyl])) {
-            arm_channel(si::kIgnCh[cyl], dwell_on + si::g_dwell_ticks, ECU_ACT_SPARK);
+            // SYNC-5: usa o dwell do armamento, não o corrente (um commit de 2 ms entre a
+            // abertura e a perda mudava g_dwell_ticks → faísca de conclusão deslocada).
+            const uint32_t dur = (g_dwell_arm_dur[cyl] != 0U) ? g_dwell_arm_dur[cyl] : si::g_dwell_ticks;
+            arm_channel(si::kIgnCh[cyl], dwell_on + dur, ECU_ACT_SPARK);
         }
         const uint32_t inj_on = g_inj_open_tick[cyl];
         if (inj_on != 0U && !deassert_queued(si::kInjCh[cyl])) {
-            arm_channel(si::kInjCh[cyl], inj_on + si::inj_pw_ticks_now(), ECU_ACT_INJ_OFF);
+            // SYNC-5: usa o PW do armamento, não o corrente (ΔPW num transiente de carga).
+            const uint32_t pw = (g_inj_arm_pw[cyl] != 0U) ? g_inj_arm_pw[cyl] : si::inj_pw_ticks_now();
+            arm_channel(si::kInjCh[cyl], inj_on + pw, ECU_ACT_INJ_OFF);
         }
     }
     rearm_head();
@@ -962,12 +974,27 @@ static void arm_angle_event(uint8_t ch, uint8_t action, uint32_t t, uint32_t too
         s_last_target[ch][k] = t | 1U;
     }
     switch (action) {
-    case ECU_ACT_DWELL_START:   // t = this coil's spark time
-        // Less than half the dwell left (first table after sync): skip this
-        // charge — a weak spark is as good as a misfire.
-        if ((int32_t)(t - TIM5_CNT) < (int32_t)(si::g_dwell_ticks / 2U)) { break; }
+    case ECU_ACT_DWELL_START: {   // t = this coil's spark time
+        // Less than half the dwell left (first table after sync / mode change).
+        const int32_t remain = (int32_t)(t - TIM5_CNT);
+        const uint8_t dw_cyl = (uint8_t)(ch - ECU_IGN_CH_FIRST);
+        if (remain < (int32_t)(si::g_dwell_ticks / 2U)) {
+            // SYNC-1: antes descartava a carga (break) mas a entrada SPARK continuava a
+            // ser armada (faísca sem energia) e o INJ_ON era independente → misfire de 1
+            // ciclo com combustível cru no escape (sobreaquece o catalisador em re-syncs
+            // repetidos). Agora arma dwell PARCIAL a partir de agora quando ainda há tempo
+            // útil: a bobina carrega o que der e a faísca tem energia — o combustível nunca
+            // fica órfão. Só descarta se o spark já passou (sem tempo de carga nenhum).
+            if (remain > (int32_t)ECU_SCHED_US_TO_TICKS(300U)) {
+                arm_channel(ch, TIM5_CNT, ECU_ACT_DWELL_START);
+                if (dw_cyl < 4U) { g_dwell_arm_dur[dw_cyl] = (uint32_t)remain; }  // SYNC-5
+            }
+            break;
+        }
         arm_channel(ch, t - si::g_dwell_ticks, ECU_ACT_DWELL_START);
+        if (dw_cyl < 4U) { g_dwell_arm_dur[dw_cyl] = si::g_dwell_ticks; }  // SYNC-5
         break;
+    }
     case ECU_ACT_SPARK: {
         arm_channel(ch, t, ECU_ACT_SPARK);
         // Multi-spark (MS42): re-charge 1° after each spark for the
@@ -997,6 +1024,8 @@ static void arm_angle_event(uint8_t ch, uint8_t action, uint32_t t, uint32_t too
         if (pw == 0U) { break; }
         if (arm_channel(ch, t, ECU_ACT_INJ_ON)) {
             arm_channel(ch, t + pw, ECU_ACT_INJ_OFF);
+            const uint8_t inj_cyl = inj_ch_cyl(ch);
+            if (inj_cyl < 4U) { g_inj_arm_pw[inj_cyl] = pw; }  // SYNC-5: PW do armamento
             // Watchdog on the pulse actually queued (trim + duty clamp).
             const uint32_t wd = (uint32_t)(((uint64_t)pw * 6U) / 5U);
             g_inj_wdog_ticks[channel_pin_idx(ch)] =
@@ -1028,8 +1057,10 @@ namespace ems::engine {
 void ecu_sched_on_tooth_hook(const ems::drv::CkpSnapshot& snap) noexcept
 {
     static uint8_t s_unsync_teeth = 0U;
+    static uint8_t s_pending_rebuild = 0U;   // SYNC-6: houve perda de sync desde o último rebuild
     if ((snap.state != ems::drv::SyncState::FULL_SYNC) && (snap.state != ems::drv::SyncState::HALF_SYNC)) {
         if (s_unsync_teeth == 0U && g_hook_prev_valid != 0U) { end_active_outputs_on_time(); }
+        s_pending_rebuild = 1U;
         if (s_unsync_teeth < 0xFFU) { ++s_unsync_teeth; }
         if (s_unsync_teeth > g_diag_unsync_teeth_peak) { g_diag_unsync_teeth_peak = s_unsync_teeth; }
         if (s_unsync_teeth >= 60U && g_hook_prev_valid != 0U) {
@@ -1061,8 +1092,15 @@ void ecu_sched_on_tooth_hook(const ems::drv::CkpSnapshot& snap) noexcept
             : ECU_PRESYNC_INJ_SEMI_SEQUENTIAL;
     }
 
-    const uint8_t rev_boundary = ((g_hook_prev_valid != 0U) && (snap.tooth_index == 0U) && (g_hook_prev_tooth != 0U)) ? 1U : 0U;
+    // SYNC-6: força rebuild no primeiro gap após qualquer perda de sync, mesmo se a perda
+    // ocorreu logo após o gap (prev_tooth==0) — antes a tabela antiga continuava a armar
+    // eventos uma revolução inteira, possivelmente 360° fora de fase após correção CMP.
+    const uint8_t gap_now = (snap.tooth_index == 0U) ? 1U : 0U;
+    const uint8_t rev_boundary = (gap_now &&
+        (((g_hook_prev_valid != 0U) && (g_hook_prev_tooth != 0U)) ||
+         (s_pending_rebuild != 0U))) ? 1U : 0U;
     if (rev_boundary != 0U) {
+        s_pending_rebuild = 0U;
         g_last_gap_ts = snap.last_tim5_capture;  // TIM5 timestamp of gap (tooth 0)
         const bool use_presync = (snap.state == ems::drv::SyncState::HALF_SYNC && g_presync_enable != 0U && g_cmp_phase_seen == 0U)
                               || (snap.state == ems::drv::SyncState::FULL_SYNC && g_cmp_phase_seen == 0U);

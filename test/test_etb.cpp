@@ -750,3 +750,41 @@ void test_etb_d_term_saturates(void) {
     etb_kp_x10 = kp; etb_ki_x10 = ki; etb_kd_x10 = kd;
     ems::engine::etb_control_reset();
 }
+
+void test_etb_d_scale_no_saturation(void) {
+    section("etb PID (SEG-3): termo D não satura a ponte com 0,1% de Δerro");
+    etb_cal_valid = 1u;
+    const auto kp = etb_kp_x10; const auto ki = etb_ki_x10; const auto kd = etb_kd_x10;
+    etb_kp_x10 = 0u; etb_ki_x10 = 0u; etb_kd_x10 = 40u;   // Kd = 0.040 s (escala corrigida)
+    ems::engine::etb_control_follow_fault_clear();
+    ems::engine::etb_control_reset();
+    ems::engine::etb_control_update(100u, 100u, true, 2u);   // erro 0: arma o erro anterior
+    const auto s = ems::engine::etb_control_update(101u, 100u, true, 2u);  // Δerro 0,1%
+    // Antes: deriv=500, d=40*500/10=2000 (200%) → clamp 1000. Agora: d≈4 (0,4%).
+    CHECK_TRUE(s.output_pct_x10 > 0, "D responde proporcionalmente ao Δerro");
+    CHECK_TRUE(s.output_pct_x10 < 100, "D com 0,1% de Δerro NÃO satura a ponte");
+    etb_kp_x10 = kp; etb_ki_x10 = ki; etb_kd_x10 = kd;
+    ems::engine::etb_control_reset();
+}
+
+void test_etb_follow_saturation_blindspot(void) {
+    section("etb follow (SEG-4): saturação sustentada dispara mesmo com erro <20%");
+    etb_cal_valid = 1u;
+    const auto kp = etb_kp_x10; const auto ki = etb_ki_x10; const auto kd = etb_kd_x10;
+    etb_kp_x10 = 120u; etb_ki_x10 = 0u; etb_kd_x10 = 0u;
+    ems::engine::etb_control_follow_fault_clear();
+    ems::engine::etb_control_reset();
+    // Erro 15% (<20%): P=120*150/10=1800 satura em 1000, mas o timer erro+sat
+    // nunca acumulava (erro<200) → PWM 100% para sempre. Agora a saturação sozinha arma.
+    ems::engine::EtbControlState s{};
+    for (int i = 0; i < 199; ++i) { s = ems::engine::etb_control_update(150u, 0u, true, 20u); }
+    CHECK_FALSE(ems::engine::etb_control_follow_fault(), "3980 ms saturado: ainda sem falha");
+    s = ems::engine::etb_control_update(150u, 0u, true, 20u);
+    CHECK_TRUE(ems::engine::etb_control_follow_fault(),
+               "4 s saturado com erro 15%: falha (ponto cego fechado)");
+    CHECK_FALSE(s.active, "falha desativa o ETB (mola)");
+    CHECK_EQ(s.output_pct_x10, 0, "falha: saída 0");
+    etb_kp_x10 = kp; etb_ki_x10 = ki; etb_kd_x10 = kd;
+    ems::engine::etb_control_follow_fault_clear();
+    ems::engine::etb_control_reset();
+}

@@ -86,6 +86,9 @@ static constexpr uint32_t kTim5ToTim6Div = 4u;       // ticks de 62,5 MHz (TIM5)
 static constexpr uint32_t kIdleSamplePeriodMs = 10u; // sem dentes (motor parado): 1 conversão a cada 10 ms
 static volatile uint32_t g_adc_last_trigger_ms = 0u;
 static volatile bool     g_adc_dma_rearm_pending = false;
+// SEN-1: retry periódico do recovery em runtime, com backoff (adc_init só corria no boot).
+static constexpr uint32_t kAdcRetryBackoffMs = 1000u;
+static volatile uint32_t g_adc_retry_last_ms = 0u;
 
 // ── Sequência de conversão ADC1 (8 canais em sequência) ─────────────────────
 // SQR1: L[3:0] = 7 (8 conversões - 1), SQ1-SQ4 nos bits [10:6],[16:12],[22:18],[28:24]
@@ -246,6 +249,11 @@ void adc_init() noexcept {
     if (adc_init_skip_repeat(g_adc_init_ok, g_adc_recovering, g_adc_recovery_failed)) {
         return;
     }
+    // SEN-1: nova tentativa (boot ou retry periódico do adc_idle_poll). Repõe o estado
+    // de falha para que uma recuperação bem-sucedida em runtime limpe o flag — antes,
+    // g_adc_recovery_failed nunca mais saía de true e o limp era permanente até ao reset.
+    g_adc_recovery_failed = false;
+    g_adc_recovery_retries = 0u;
     // ── 1. Habilitar clocks ADC e GPIOs ─────────────────────────────────
     RCC_AHB1ENR |= RCC_AHB1ENR_GPDMA1EN;
     RCC_AHB2ENR1 |= RCC_AHB2ENR1_ADCEN;   // ADC fica no AHB2 no H562 (bit 10)
@@ -387,6 +395,16 @@ void adc_trigger_on_tooth(uint32_t tooth_period_ticks) noexcept {
 }
 
 void adc_idle_poll(uint32_t now_ms) noexcept {
+    // SEN-1: re-tenta o recovery em runtime. adc_init só era chamado no boot — uma falha
+    // transitória de arranque (VDDA a subir, solda fria, brownout) deixava g_adc_recovering/
+    // g_adc_recovery_failed true para sempre → MAP/TPS em fallback e limp até ao reset.
+    // O skip-guard de adc_init já permite re-entrada quando recovering/failed.
+    if (g_adc_recovering || g_adc_recovery_failed) {
+        if ((now_ms - g_adc_retry_last_ms) >= kAdcRetryBackoffMs) {
+            g_adc_retry_last_ms = now_ms;
+            adc_init();
+        }
+    }
     // Erro de DMA: o hardware desabilita o canal e os valores congelariam parecendo válidos.
     // Rearma aqui (contexto main), não na ISR, para não corromper um reload em andamento.
     if (g_adc_dma_rearm_pending) {
@@ -443,6 +461,10 @@ uint32_t adc_get_recovery_retries() noexcept {
     return g_adc_recovery_retries;
 }
 
+uint32_t adc_get_dma_fault_count() noexcept {
+    return g_adc_dma_faults;
+}
+
 } // namespace ems::hal
 
 extern "C" void GPDMA1_Channel0_IRQHandler(void) {
@@ -495,12 +517,15 @@ bool adc_is_recovering() noexcept { return g_adc_recovering_mock; }
 bool adc_recovery_failed() noexcept { return g_adc_recovery_failed_mock; }
 uint32_t adc_get_timeout_count() noexcept { return g_adc_timeout_count_mock; }
 uint32_t adc_get_recovery_retries() noexcept { return g_adc_recovery_retries_mock; }
+static uint32_t g_adc_dma_faults_mock = 0u;
+uint32_t adc_get_dma_fault_count() noexcept { return g_adc_dma_faults_mock; }
 
 // Funções de teste para simular falhas de ADC
 void adc_test_set_recovering(bool recovering) noexcept { g_adc_recovering_mock = recovering; }
 void adc_test_set_recovery_failed(bool failed) noexcept { g_adc_recovery_failed_mock = failed; }
 void adc_test_set_timeout_count(uint32_t count) noexcept { g_adc_timeout_count_mock = count; }
 void adc_test_set_recovery_retries(uint32_t retries) noexcept { g_adc_recovery_retries_mock = retries; }
+void adc_test_set_dma_fault_count(uint32_t count) noexcept { g_adc_dma_faults_mock = count; }
 
 } // namespace ems::hal
 

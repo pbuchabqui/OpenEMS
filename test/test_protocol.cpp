@@ -715,6 +715,12 @@ void test_och_launch_tc_status(void) {
     ems::engine::launch_etb_pct_x10 = 600u;
     ems::engine::launch_app_arm_x10 = 200u;
     ems::engine::launch_app_disarm_x10 = 50u;
+    // SEG-8: launch exige velocidade CAN válida ≈0 para armar.
+    ems::app::CanSignalDef veh = {};
+    veh.id = 0x270u; veh.byte_lo = 0u; veh.byte_hi = 1u; veh.mask = 0xFFFFu; veh.timeout_ms = 0u;
+    ems::app::can_rx_map_set(ems::app::CanRxSignal::SPEED_KMH, veh);
+    const uint8_t stopped[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
+    ems::app::can_rx_map_process(0x270u, stopped, 8u, 1000u);
     {
         ems::drv::CkpSnapshot snap{};
         snap.rpm_x10 = 50000u;
@@ -728,6 +734,8 @@ void test_och_launch_tc_status(void) {
         std::memcpy(&st, r.data + 12, 2u);
         CHECK_TRUE((st & ems::app::STATUS_LAUNCH_ACTIVE) != 0u, "STATUS_LAUNCH_ACTIVE set");
     }
+    ems::app::CanSignalDef off = {};
+    ems::app::can_rx_map_set(ems::app::CanRxSignal::SPEED_KMH, off);
     ems::engine::torque_launch_force_enable(0u);
     ems::engine::torque_manager_reset();
 
@@ -1038,6 +1046,15 @@ void test_page0_survives_reboot(void) {
     CHECK_EQ(ems::engine::fuel_pw_drop_max_us, 321u, "PW fall limit (331) restored");
     CHECK_EQ(ems::engine::overrun_spark_retard_deg, 9u, "overrun retard (333) restored");
     CHECK_EQ(ems::engine::timing_light_enable, 0u, "timing light always off after boot");
+    // Tune antiga (open_deg absoluto 0-719): agora é um deslocamento 0-179, reduzido módulo 180.
+    flash[266] = static_cast<uint8_t>(270u & 0xFFu);
+    flash[267] = static_cast<uint8_t>(270u >> 8u);
+    ems::app::ui_boot_apply_page0(flash, sizeof(flash));
+    CHECK_EQ(ems::engine::map_window_open_deg, 90u, "MAP window open: 270 (tune antiga) -> 90");
+    flash[266] = static_cast<uint8_t>(719u & 0xFFu);
+    flash[267] = static_cast<uint8_t>(719u >> 8u);
+    ems::app::ui_boot_apply_page0(flash, sizeof(flash));
+    CHECK_EQ(ems::engine::map_window_open_deg, 179u, "MAP window open: 719 -> 179");
 
     ems::engine::map_window_enable = s_mwe;
     ems::engine::map_window_open_deg = s_mwo;

@@ -229,6 +229,19 @@ void test_vehicle_inputs_bridge(void) {
     can_rx_map_process(0x300u, p_hi, 8u, 3000u);
     CHECK_TRUE(ems::engine::vehicle_gear(gear, 3000u) && gear == 6u, "marcha 15 satura em 6");
 
+    // COM-1: frame com DLC que não cobre os bytes configurados é REJEITADO — não
+    // fabrica valor fresco nem refresca o timeout. SPEED usa byte_lo=0, byte_hi=1
+    // (precisa DLC≥2). Um DLC=1 antes fabricava 50+offset "fresco" para sempre.
+    can_rx_map_process(0x301u, p_spd, 8u, 3000u);          // leitura válida, 90 km/h
+    const uint8_t p_short[1] = {50u};
+    can_rx_map_process(0x301u, p_short, 1u, 3200u);        // DLC 1 não cobre byte_hi=1
+    CHECK_FALSE(ems::engine::vehicle_speed_kmh(v, 3600u),
+                "DLC curto rejeitado: sinal expira pelo timeout original (3000+500)");
+    const uint8_t p_ok[2] = {70u, 0u};
+    can_rx_map_process(0x301u, p_ok, 2u, 3700u);           // DLC suficiente volta a aceitar
+    CHECK_TRUE(ems::engine::vehicle_speed_kmh(v, 3700u) && v == 70u,
+               "DLC suficiente aceita o sinal de novo");
+
     can_rx_map_set(CanRxSignal::GEAR, off);
     can_rx_map_set(CanRxSignal::SPEED_KMH, off);
     can_rx_map_set(CanRxSignal::WHEEL_SPEED_KMH, off);

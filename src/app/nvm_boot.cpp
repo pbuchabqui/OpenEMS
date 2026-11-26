@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "engine/calibration.h"
+#include "engine/constants.h"
 #include "engine/engine_config.h"
 #include "engine/fuel_calc.h"
 #include "engine/etb_control.h"
@@ -224,6 +225,14 @@ void load_boost_map_from_nvm() noexcept {
     }
     std::memcpy(ems::engine::boost_target_bar_x1000, page,
                 sizeof(ems::engine::boost_target_bar_x1000));
+    // SEG-1: teto são por célula, igual ao apply da UI (página 0x09).
+    for (auto& row : ems::engine::boost_target_bar_x1000) {
+        for (auto& v : row) {
+            if (v > ems::engine::kBoostTargetMaxBarX1000) {
+                v = ems::engine::kBoostTargetMaxBarX1000;
+            }
+        }
+    }
 }
 
 void load_table_axes_from_nvm() noexcept {
@@ -253,7 +262,14 @@ void load_pedal_map_from_nvm() noexcept {
         // Apagada ou toda zero (CRC válido, mas pedal 0 % → borboleta nunca abre): defaults de compilação.
         return;
     }
-    std::memcpy(ems::engine::etb_pedal_map, page, sizeof(ems::engine::etb_pedal_map));
+    // SEG-5: valida antes de aplicar — blob com CRC válido mas não monotónico
+    // (ou com map[0]>0) não pode abrir a borboleta com pedal zero.
+    uint16_t map[4][10] = {};
+    std::memcpy(map, page, sizeof(map));
+    if (!ems::engine::pedal_map_sanitize(map)) {
+        return;
+    }
+    std::memcpy(ems::engine::etb_pedal_map, map, sizeof(map));
 }
 
 void load_xtau_calibration_from_nvm() noexcept {
@@ -277,6 +293,13 @@ void load_xtau_calibration_from_nvm() noexcept {
         std::memcpy(&ems::engine::crank_enter_rpm_x10,   p + 64, 2u);
         std::memcpy(&ems::engine::crank_exit_rpm_x10,    p + 66, 2u);
         std::memcpy(&ems::engine::crank_spark_deg,       p + 68, 2u);
+        // SEG-6: sanitize no load — o caminho de crank não passa pelo clamp do módulo.
+        if (ems::engine::crank_spark_deg < ems::engine::kCrankSparkMinDeg) {
+            ems::engine::crank_spark_deg = ems::engine::kCrankSparkMinDeg;
+        }
+        if (ems::engine::crank_spark_deg > ems::engine::kCrankSparkMaxDeg) {
+            ems::engine::crank_spark_deg = ems::engine::kCrankSparkMaxDeg;
+        }
         std::memcpy(&ems::engine::crank_min_pw_us,       p + 70, 2u);
         std::memcpy(&ems::engine::crank_prime_tooth,     p + 72, 2u);
         std::memcpy(&ems::engine::crank_prime_max_pw_us, p + 74, 2u);

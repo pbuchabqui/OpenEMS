@@ -23,7 +23,9 @@ static bool     g_aj_have_last = false;
 namespace ems::engine {
 
 int16_t get_advance_x10_prepared(const Table2dLookup& lookup) noexcept {
-    return table3d_lookup_i8_x10_prepared(spark_table, lookup);
+    // SEG-6: o contrato do header ("faixa única: tabela, cálculo e agendador")
+    // também se aplica à saída da tabela — células i8 podem pedir até 127°.
+    return clamp_advance_x10(table3d_lookup_i8_x10_prepared(spark_table, lookup));
 }
 
 int16_t get_advance_x10(uint32_t rpm_x10, uint16_t load_bar_x100) noexcept {

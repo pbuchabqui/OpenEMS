@@ -184,7 +184,7 @@ uint16_t etb_max_rate_pct_per_s = 500u;
 uint16_t etb_idle_open_pct_x10 = 80u;
 uint16_t etb_kp_x10 = 120u;
 uint16_t etb_ki_x10 = 8u;
-uint16_t etb_kd_x10 = 40u;
+uint16_t etb_kd_x10 = 40u;   // SEG-3: Kd em milésimos de segundo (40 → 0.040 s)
 uint8_t etb_cal_valid = 0u;
 uint8_t etb_harness_present = 0u;
 uint16_t etb_pedal_map[4][10] = {
@@ -330,6 +330,24 @@ uint16_t ewg_ki_x10       = 5u;    // 0.5
 uint16_t ewg_kd_x10       = 20u;   // 2.0
 uint16_t ewg_pos_min_raw  = 200u;
 uint16_t ewg_pos_max_raw  = 3800u;
+
+bool pedal_map_sanitize(uint16_t map[4][10]) noexcept {
+    // SEG-5: o header promete [0]=0 e [9]=1000 enforced; sem isto, um tune com
+    // map[0]>0 abre a borboleta com pedal zero. Monotonicidade por modo primeiro
+    // (tudo-ou-nada, como a página 0x0D); extremos forçados só se válido.
+    for (uint8_t m = 0u; m < 4u; ++m) {
+        for (uint8_t i = 1u; i < 10u; ++i) {
+            if (map[m][i] < map[m][i - 1u]) {
+                return false;
+            }
+        }
+    }
+    for (uint8_t m = 0u; m < 4u; ++m) {
+        map[m][0] = 0u;
+        map[m][9] = 1000u;
+    }
+    return true;
+}
 
 void apply_etb_calibration_from_page(const uint8_t* page, uint16_t len) noexcept {
     if (page == nullptr || len < 36u) {

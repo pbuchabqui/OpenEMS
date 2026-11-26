@@ -146,6 +146,14 @@ void test_ign_clamp_and_total_advance(void) {
     CHECK_EQ(calc_total_advance_x10(150, c), 180, "idle=+5 torque=2 → 18.0");
     c = {}; c.clt = -400;
     CHECK_EQ(calc_total_advance_x10(50, c), -200, "after-TDC result clamped at -20.0");
+
+    // SEG-6: a saída da tabela também é clampada — célula i8 pode pedir até 127°,
+    // e o contrato do header ("faixa única: tabela, cálculo e agendador") exige o teto.
+    const int8_t saved_cell = spark_table[0][0];
+    spark_table[0][0] = 127;
+    CHECK_EQ(get_advance_x10(kRpmAxisX10[0], static_cast<uint16_t>(kLoadAxisBarX100[0])),
+             kAdvanceMaxX10, "célula 127° clampada ao teto de 60°");
+    spark_table[0][0] = saved_cell;
 }
 
 void test_ign_dwell(void) {

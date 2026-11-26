@@ -29,6 +29,16 @@ static int32_t extract(const CanSignalDef& d, const uint8_t* data, uint8_t dlc) 
     return static_cast<int32_t>(raw) + static_cast<int32_t>(d.offset);
 }
 
+// COM-1: um frame cujo DLC não cobre os bytes configurados NÃO é uma leitura
+// válida. Antes, extract() devolvia 0+offset e o sinal era marcado fresco na
+// mesma → velocidade 0 "fabricada" alimentava TC/launch em andamento. Agora o
+// frame é rejeitado e o sinal expira pelo timeout existente.
+static inline bool def_fits(const CanSignalDef& d, uint8_t dlc) noexcept {
+    if (d.byte_lo >= dlc) { return false; }
+    if (d.byte_hi != 0xFFu && d.byte_hi >= dlc) { return false; }
+    return true;
+}
+
 static inline bool timed_out(const SignalState& st, uint32_t now_ms) noexcept {
     if (!st.seen) { return true; }
     if (st.def.timeout_ms == 0u) { return false; }
@@ -99,6 +109,7 @@ void can_rx_map_process(uint16_t id, const uint8_t* data, uint8_t dlc,
     for (uint8_t i = 0u; i < static_cast<uint8_t>(CanRxSignal::COUNT); ++i) {
         SignalState& st = g_signals[i];
         if (st.def.id == 0u || st.def.id != id) { continue; }
+        if (!def_fits(st.def, dlc)) { continue; }
         st.value      = extract(st.def, data, dlc);
         st.last_rx_ms = now_ms;
         st.seen       = true;

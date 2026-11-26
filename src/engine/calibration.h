@@ -128,7 +128,7 @@ extern uint16_t etb_max_rate_pct_per_s;
 extern uint16_t etb_idle_open_pct_x10;
 extern uint16_t etb_kp_x10;
 extern uint16_t etb_ki_x10;
-extern uint16_t etb_kd_x10;
+extern uint16_t etb_kd_x10;   // Kd em milésimos de segundo (SEG-3; 40 → 0.040 s)
 extern uint8_t  etb_cal_valid;
 extern uint8_t  etb_harness_present;
 // Pedal-to-throttle response maps: 4 modes × 10 points, units pct×10 (0–1000).
@@ -440,6 +440,10 @@ extern uint16_t ewg_pos_min_raw;     // ADC raw at fully closed
 extern uint16_t ewg_pos_max_raw;     // ADC raw at fully open
 
 void apply_etb_calibration_from_page(const uint8_t* page, uint16_t len) noexcept;
+// SEG-5: invariantes do pedal map prometidos acima — monotónico não-decrescente
+// por modo; força [0]=0 e [9]=1000. false = algum modo inválido (caller mantém
+// defaults/estado vivo). Aplicado no boot NVM e no apply da UI (página 0x08).
+bool pedal_map_sanitize(uint16_t map[4][10]) noexcept;
 // Empurra a calibração de sensores (APP/ETB/TPS/plausibilidade) p/ drv::sensors.
 void push_sensor_calibration_to_drivers() noexcept;
 void sync_etb_calibration_to_page(uint8_t* page, uint16_t len) noexcept;

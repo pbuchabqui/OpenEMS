@@ -328,7 +328,16 @@ inline Edge classify_edge(uint32_t delta) noexcept {
     ems::drv::g_diag_tn1 = g_state.ref_ticks;
     ems::drv::g_diag_tn2 = g_state.prev_ref_ticks;
     ems::drv::g_diag_delta = delta;
-    if (d2 < ref) { return Edge::NOISE; }
+    // SYNC-2: em crank (período longo), a compressão pode fazer um dente REAL chegar
+    // com Δ < 0,5×ref → era NOISE descartado sem incrementar tooth_count → o gap
+    // seguinte chegava com contagem 56 ≠ 57 → drop_sync em loop (partida difícil em
+    // motores de alta compressão/bateria fraca). Banda NOISE mais estreita (r < 0,35)
+    // quando o período é de crank; fora do crank mantém r < 0,5.
+    const bool crank_slow = ref > kCrankFloorToothTicks;
+    const bool noise = crank_slow
+        ? (static_cast<uint64_t>(delta) * 20u < ref * 7u)   // r < 0.35
+        : (d2 < ref);                                       // r < 0.5
+    if (noise) { return Edge::NOISE; }
     if (d2 >= ref * 3u) { return Edge::GAP; }
     return Edge::TOOTH;
 }
@@ -793,7 +802,11 @@ FASTRUN void ckp_tim5_ch2_isr() noexcept {
         const uint64_t expected = 2ull * kTeethPositionsPerRev *
                                   static_cast<uint64_t>(prev_period_ticks);
         // FIX C10: at cranking/low RPM widen tolerance ±50%; else ±25%.
-        constexpr uint32_t kLowRpmThreshTicks = 130000u;  // ~500 RPM @ 62.5 MHz TIM5
+        // SYNC-3: limiar alargado de ~500 para ~1500 RPM. A borda CMP integra 2 revoluções
+        // mas usa o período do ÚLTIMO dente; em aceleração moderada a 500–1500 RPM o período
+        // médio desviava >25% → borda rejeitada → flapping sequencial↔wasted (que realimenta
+        // o misfire de transição SYNC-1). ±50% abaixo de ~1500 RPM absorve a aceleração.
+        constexpr uint32_t kLowRpmThreshTicks = 42000u;  // ~1500 RPM @ 62.5 MHz TIM5
         const uint32_t tolerance = (prev_period_ticks > kLowRpmThreshTicks)
                                    ? 2u   // ÷2 → ±50% at low RPM
                                    : 4u;  // ÷4 → ±25% at normal RPM
@@ -928,10 +941,18 @@ bool ckp_stall_poll(uint32_t tim5_cnt_now) noexcept {
         // — ruído num CKP desligado deixava RPM fantasma congelado para sempre,
         // bloqueando gates de motor-parado (burn, teste de saídas). Decai a 0
         // após o timeout sem tocar na máquina de sync.
-        if (g_state.snap.rpm_x10 != 0u &&
-            elapsed_ticks >= min_stall_timeout_ticks()) {
+        // SYNC-7: stall com motor JÁ em LOSS também repõe o decoder — antes só decaía o
+        // rpm e a referência ficava do motor em marcha; a 1ª borda após segundos de
+        // silêncio virava GAP e ensinava o tempo parado (4–6 dentes perdidos no arranque
+        // seguinte). Espelha o reset do ramo sincronizado abaixo.
+        if (elapsed_ticks >= min_stall_timeout_ticks() &&
+            (g_state.have_edge != 0u || g_state.snap.rpm_x10 != 0u)) {
             enter_critical();
-            g_state.snap.rpm_x10 = 0u;
+            g_state.snap.rpm_x10   = 0u;
+            g_state.have_edge      = 0u;
+            g_state.ref_ticks      = 0u;
+            g_state.prev_ref_ticks = 0u;
+            g_state.noise_streak   = 0u;
             exit_critical();
         }
         return false;

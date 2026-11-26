@@ -105,7 +105,10 @@ void fuel_ae_apply_taper_raw(uint16_t raw) noexcept {
 // mistura). Agora qualquer pulso positivo trava a flag até o STFT consumi-la (fuel_ae_stft_freeze_clear, chamado
 // logo depois de cada atualização do STFT) ou até fuel_ae_reset. `ae_pw_us <= 0` não limpa.
 void fuel_ae_notify_pulse(int32_t ae_pw_us) noexcept {
-    if (ae_pw_us > 0) { g_ae_stft_freeze = true; }
+    // FUEL-6: qualquer pulso AE (incl. negativo de tip-out/DE) congela o STFT.
+    // Antes só positivo: DE a 3–5%/s gerava AE negativo sem freeze nem hold-off →
+    // λ lia lean → STFT integrava positivo durante o DE (cauda rica/oscilação).
+    if (ae_pw_us != 0) { g_ae_stft_freeze = true; }
 }
 
 bool fuel_ae_stft_freeze_active() noexcept {
@@ -526,6 +529,10 @@ void fuel_decel_cut_notify_map(uint16_t map_bar_x100) noexcept {
 }
 
 namespace { constexpr int16_t kDfcoCltExitHystX10 = 50; }   // 5,0 °C
+// FUEL-5: histerese de TPS na saída do DFCO. Entrada ≤ threshold (0,5%); saída só
+// acima de threshold + 1,0% — antes usava o mesmo limiar e o pedal a pairar na
+// fronteira entrava/saía a cada tick, reiniciando a rampa (solavancos).
+namespace { constexpr uint16_t kDfcoTpsExitHystX10 = 10u; }  // 1,0 %
 
 void fuel_decel_cut_notify_time(uint32_t now_ms) noexcept {
     g_dfco_now_ms = now_ms;
@@ -582,7 +589,10 @@ bool fuel_decel_cut_update(uint32_t rpm_x10,
         // fronteira fazia o DFCO entrar e sair a cada passo e reiniciar a rampa de retorno.
         const bool engine_cold_exit =
             clt_x10 < static_cast<int16_t>(decel_cut_min_clt_x10 - kDfcoCltExitHystX10);
-        if (!throttle_closed || engine_cold_exit || rpm_x10 < decel_cut_exit_rpm_x10 || map_exit) {
+        // FUEL-5: saída por TPS com histerese (não o mesmo limiar da entrada).
+        const bool throttle_open_exit =
+            tps_pct_x10 > static_cast<uint16_t>(decel_cut_tps_threshold_x10 + kDfcoTpsExitHystX10);
+        if (throttle_open_exit || engine_cold_exit || rpm_x10 < decel_cut_exit_rpm_x10 || map_exit) {
             g_decel_cut = false;
             dfco_start_ramp_on_exit();
         }

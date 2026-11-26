@@ -6,6 +6,7 @@
 #include "app/nvm_boot.h"
 #include "app/ui_protocol_internal.h"
 #include "engine/calibration.h"
+#include "engine/constants.h"
 #include "engine/etb_control.h"
 #include "drv/sensors.h"
 #include "engine/table3d.h"
@@ -112,17 +113,25 @@ void test_nvm_boot_table_loaders(void) {
     load_lambda_target_table_from_nvm();
     CHECK_EQ(std::memcmp(lambda_target_table_x1000, lm_pg, sizeof(lm_pg)), 0, "lambda alvo: carregada");
 
-    // Boost.
+    // Boost (SEG-1): células sãs (≤ teto de 3000) carregadas verbatim.
     alignas(4) uint8_t bo_pg[112];
-    std::memset(bo_pg, 0, sizeof(bo_pg));
-    for (uint16_t i = 0u; i < sizeof(boost_target_bar_x1000); ++i) { bo_pg[i] = static_cast<uint8_t>(i * 3u + 1u); }
+    uint16_t bo_vals[7][8];
+    for (uint8_t g = 0u; g < 7u; ++g) {
+        for (uint8_t r = 0u; r < 8u; ++r) { bo_vals[g][r] = static_cast<uint16_t>(1000 + g * 100 + r * 10); }
+    }
+    std::memcpy(bo_pg, bo_vals, sizeof(bo_pg));
     CHECK_TRUE(nvm_save_calibration(8u, bo_pg, sizeof(bo_pg)), "grava page boost");
     load_boost_map_from_nvm();
     CHECK_EQ(std::memcmp(boost_target_bar_x1000, bo_pg, sizeof(boost_target_bar_x1000)), 0, "boost: carregado");
 
-    // Mapa de pedal.
+    // Mapa de pedal (SEG-5): monotónico com [0]=0 e [9]=1000 carregado verbatim.
     alignas(4) uint8_t pe_pg[80];
-    for (uint16_t i = 0u; i < sizeof(pe_pg); ++i) { pe_pg[i] = static_cast<uint8_t>(i + 5u); }
+    uint16_t pe_vals[4][10];
+    for (uint8_t m = 0u; m < 4u; ++m) {
+        pe_vals[m][0] = 0u; pe_vals[m][9] = 1000u;
+        for (uint8_t i = 1u; i < 9u; ++i) { pe_vals[m][i] = static_cast<uint16_t>(i * 100u); }
+    }
+    std::memcpy(pe_pg, pe_vals, sizeof(pe_pg));
     CHECK_TRUE(nvm_save_calibration(7u, pe_pg, sizeof(pe_pg)), "grava page pedal");
     load_pedal_map_from_nvm();
     CHECK_EQ(std::memcmp(etb_pedal_map, pe_pg, sizeof(etb_pedal_map)), 0, "pedal: carregado");
@@ -278,7 +287,7 @@ void test_nvm_boot_rejects_zeroed_pedal_and_boost(void) {
     for (uint8_t r = 0u; r < 4u; ++r) { for (uint8_t c = 0u; c < 10u; ++c) { custom[r][c] = static_cast<uint16_t>(c * 100u); } }
     CHECK_TRUE(nvm_save_calibration(7u, reinterpret_cast<const uint8_t*>(custom), sizeof(custom)), "grava pedal válido");
     load_pedal_map_from_nvm();
-    CHECK_EQ(etb_pedal_map[2][9], 900u, "pedal válido é carregado");
+    CHECK_EQ(etb_pedal_map[2][9], 1000u, "pedal válido é carregado ([9] forçado a 1000, SEG-5)");
 
     nvm_test_reset();
     std::memcpy(etb_pedal_map, pedal_bk, sizeof(pedal_bk));
@@ -386,4 +395,66 @@ void test_nvm_boot_ntc_curves(void) {
     ems::drv::sensors_reset_ntc_curves();
     ems::drv::sensors_reset_pressure_cal();
     fuel_press_nominal_bar_x1000 = 3000u;
+}
+
+void test_nvm_boot_pedal_map_invariants(void) {
+    section("nvm_boot (SEG-5): pedal map monotónico, [0]=0, [9]=1000");
+    uint16_t pedal_bk[4][10];
+    std::memcpy(pedal_bk, etb_pedal_map, sizeof(pedal_bk));
+
+    // Função pura: mapa monotónico com extremos errados → aceite e extremos forçados.
+    uint16_t good[4][10];
+    for (auto& row : good) {
+        for (int i = 0; i < 10; ++i) { row[i] = static_cast<uint16_t>(i * 100); }
+    }
+    good[0][0] = 50;    // < 100: ainda monotónico
+    good[0][9] = 900;   // > 800: ainda monotónico
+    CHECK_TRUE(pedal_map_sanitize(good), "mapa monotónico é aceite");
+    CHECK_EQ(good[0][0], 0, "[0] forçado a 0");
+    CHECK_EQ(good[0][9], 1000, "[9] forçado a 1000");
+
+    uint16_t bad[4][10] = {};
+    bad[1][5] = 900; bad[1][6] = 100;   // decresce
+    CHECK_FALSE(pedal_map_sanitize(bad), "mapa não monotónico é rejeitado");
+
+    // Loader: página monotónica com [0]>0 → aplicada com [0]=0 (pedal zero não abre).
+    nvm_erase_all_pages();
+    uint16_t page_map[4][10];
+    for (auto& row : page_map) {
+        for (int i = 0; i < 10; ++i) { row[i] = static_cast<uint16_t>(300 + i * 70); }
+    }
+    alignas(4) uint8_t pg[80];
+    std::memcpy(pg, page_map, sizeof(pg));
+    CHECK_TRUE(nvm_save_calibration(7u, pg, sizeof(pg)), "grava pedal map");
+    load_pedal_map_from_nvm();
+    CHECK_EQ(etb_pedal_map[0][0], 0, "boot força [0]=0 (pedal zero não abre borboleta)");
+    CHECK_EQ(etb_pedal_map[0][9], 1000, "boot força [9]=1000");
+
+    // Loader: página não monotónica → mantém o estado vivo (não aplica).
+    nvm_erase_all_pages();
+    etb_pedal_map[2][0] = 0; etb_pedal_map[2][1] = 500;
+    page_map[2][3] = 900; page_map[2][4] = 100;   // decresce
+    std::memcpy(pg, page_map, sizeof(pg));
+    CHECK_TRUE(nvm_save_calibration(7u, pg, sizeof(pg)), "grava pedal map inválido");
+    load_pedal_map_from_nvm();
+    CHECK_EQ(etb_pedal_map[2][1], 500, "mapa inválido não sobrescreve o estado vivo");
+    nvm_erase_all_pages();
+    std::memcpy(etb_pedal_map, pedal_bk, sizeof(pedal_bk));
+}
+
+void test_nvm_boot_boost_target_clamp(void) {
+    section("nvm_boot (SEG-1): alvo de boost limitado ao teto são");
+    uint16_t boost_bk[7][8];
+    std::memcpy(boost_bk, boost_target_bar_x1000, sizeof(boost_bk));
+    nvm_erase_all_pages();
+    alignas(4) uint8_t pg[112];
+    std::memset(pg, 0, sizeof(pg));
+    const uint16_t big = 60000u;   // absurdo (> teto 3000)
+    std::memcpy(pg, &big, 2u);     // célula [0][0]
+    CHECK_TRUE(nvm_save_calibration(8u, pg, sizeof(pg)), "grava boost map");
+    load_boost_map_from_nvm();
+    CHECK_TRUE(boost_target_bar_x1000[0][0] <= kBoostTargetMaxBarX1000,
+               "célula absurda limitada ao teto");
+    nvm_erase_all_pages();
+    std::memcpy(boost_target_bar_x1000, boost_bk, sizeof(boost_bk));
 }

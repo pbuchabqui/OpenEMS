@@ -22,6 +22,7 @@
 
 #include "engine/calibration.h"
 #include "engine/math_utils.h"
+#include "hal/board_pinout.h"
 #include "hal/flash.h"
 
 namespace {
@@ -81,6 +82,15 @@ void knock_init() noexcept {
     g.adc_threshold   = kAdcThresholdDefault;
     g.base_threshold  = kAdcThresholdDefault;
 
+    // Init repõe sempre o retard (antes isto vinha da leitura NVM; com o gate de
+    // hardware abaixo, sem HW o array ficava com lixo de testes/estado anterior).
+    for (uint8_t i = 0u; i < kKnockCylinders; ++i) { knock_retard_x10[i] = 0u; }
+
+    // SEG-7: só carrega retard persistido quando o front-end de knock existe.
+    // Sem hardware não há janelas → knock_cycle_complete() nunca corre → um valor
+    // legado carregado aqui ficava permanente (até 10°) sem recuperação. Com
+    // EMS_KNOCK_HW_PRESENT=0 (default, DNP) o retard arranca sempre a 0.
+#if EMS_KNOCK_HW_PRESENT
     // Carrega retard persistido do NVM (rpm_i=0, load_i=cyl, 4 células)
     for (uint8_t i = 0u; i < kKnockCylinders; ++i) {
         const int8_t stored = ems::hal::nvm_read_knock(0u, i);
@@ -88,6 +98,7 @@ void knock_init() noexcept {
             ? clamp_u16(static_cast<uint16_t>(stored), 0u, kRetardMaxX10)
             : 0u;
     }
+#endif
     // The ADC threshold is calibration, not adaptive state: it is not
     // persisted (older firmware stored a value that drifted to the maximum).
 }
@@ -170,7 +181,19 @@ void knock_cycle_complete(uint8_t cyl) noexcept {
         g.win_max = 0u;
     }
 
-    if (count > g.event_threshold) {
+    // SPK-4: sensor morto (p2p≈0, p.ex. piezo em curto para a rail) não é knock real.
+    // Congela retard e adaptação de limiar — antes o raw constante > threshold contava
+    // como knock em todas as janelas → learned ratchet até 10° permanentes, sem auto-cura
+    // (o piso de 3° só se aplica a learned<30). O retardo fica no valor anterior à falha;
+    // quando o sensor recupera (dead_windows zera), a operação normal retoma.
+    if (knock_sensor_dead()) {
+        return;
+    }
+
+    // SPK-3: >= (não >). O threshold default 3 significa "3 amostras acima do limiar
+    // por janela"; com > eram precisas 4 → bursts curtos de knock a alto RPM passavam
+    // despercebidos exatamente onde o dano ocorre.
+    if (count >= g.event_threshold) {
         // Knock detected: add retard, reset clean cycle counter
         const uint16_t next = static_cast<uint16_t>(knock_retard_x10[c] + kRetardStepX10);
         knock_retard_x10[c]  = clamp_u16(next, 0u, kRetardMaxX10);

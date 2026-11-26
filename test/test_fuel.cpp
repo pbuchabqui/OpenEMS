@@ -134,6 +134,20 @@ void test_fuel_decel_cut_gates(void) {
     CHECK_TRUE(fuel_decel_cut_update(20000u, 0u, 800), "re-entra após 500 ms");
     ems::engine::decel_cut_gear_inhibit_ms10 = 0u;
     fuel_decel_cut_reset();
+
+    // FUEL-5: histerese de TPS na saída — pedal a pairar na fronteira não causa chatter.
+    {
+        const uint16_t saved_tps_thr = ems::engine::decel_cut_tps_threshold_x10;
+        ems::engine::decel_cut_tps_threshold_x10 = 5u;  // 0.5%
+        ems::engine::decel_cut_map_max_bar_x100 = 0u;   // gate MAP off
+        fuel_decel_cut_reset();
+        fuel_decel_cut_notify_map(30u);
+        CHECK_TRUE(fuel_decel_cut_update(20000u, 0u, 800), "DFCO entra com pedal fechado");
+        CHECK_TRUE(fuel_decel_cut_update(20000u, 10u, 800), "FUEL-5: tps 1.0% não sai (histerese)");
+        CHECK_FALSE(fuel_decel_cut_update(20000u, 20u, 800), "FUEL-5: tps 2.0% sai do DFCO");
+        ems::engine::decel_cut_tps_threshold_x10 = saved_tps_thr;
+        fuel_decel_cut_reset();
+    }
 }
 
 void test_fuel_inj_duty_protection(void) {
@@ -344,10 +358,43 @@ void test_fuel_ae(void) {
     fuel_ae_stft_freeze_clear();
     CHECK_TRUE(!fuel_ae_stft_freeze_active(), "clear (depois de o STFT consumir) limpa o latch");
     fuel_ae_notify_pulse(-500);  // tip-out sozinho
-    CHECK_TRUE(!fuel_ae_stft_freeze_active(), "tip-out sozinho não congela o STFT");
+    CHECK_TRUE(fuel_ae_stft_freeze_active(),
+               "FUEL-6: tip-out sozinho também congela o STFT (DE não contamina o integrador)");
+    fuel_ae_stft_freeze_clear();
     fuel_ae_notify_pulse(2000);
     fuel_ae_reset();
     CHECK_TRUE(!fuel_ae_stft_freeze_active(), "fuel_ae_reset limpa o latch");
+}
+
+void test_fuel_ltft_o2_plausibility(void) {
+    section("fuel_trim (FUEL-2): LTFT não aprende λ pobre implausível sob carga alta");
+    using namespace ems::engine;
+    const uint8_t s_adapt = ltft_adapt_enable;
+    const uint8_t s_cl = closed_loop_enable;
+    closed_loop_enable = 1u;
+    closed_loop_post_start_s = 0u;
+    ltft_adapt_enable = 1u;
+    fuel_reset_adaptives();
+    fuel_reset_ltft();
+    uint32_t now = 100000u;
+    // Carga alta (map 200 = 2.0 bar), λ preso em 1.4 (implausível; alvo rico): LTFT congela.
+    for (int t = 0; t < 300; ++t) {
+        now += 100u;
+        (void)fuel_update_stft(30000u, 200u, 850, 1400, 900, true, false, false, 4000u, 500u, now);
+    }
+    CHECK_EQ(fuel_get_ltft_at(30000u, 200u), 0, "FUEL-2: λ 1.4 sob 2.0 bar não aprende LTFT");
+    fuel_reset_adaptives();
+    fuel_reset_ltft();
+    // Cruzeiro (map 100 = 1.0 bar), λ 1.1 (plausível): LTFT aprende a correção legítima.
+    for (int t = 0; t < 300; ++t) {
+        now += 100u;
+        (void)fuel_update_stft(30000u, 100u, 1000, 1100, 900, true, false, false, 4000u, 500u, now);
+    }
+    CHECK_TRUE(fuel_get_ltft_at(30000u, 100u) > 0, "FUEL-2: λ 1.1 em cruzeiro aprende LTFT (legítimo)");
+    ltft_adapt_enable = s_adapt;
+    closed_loop_enable = s_cl;
+    fuel_reset_adaptives();
+    fuel_reset_ltft();
 }
 
 void test_fuel_adaptives_reset(void) {

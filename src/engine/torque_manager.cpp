@@ -399,11 +399,13 @@ TorqueOutput torque_manager_update(
         const uint16_t l_etb = (launch_etb_pct_x10 > 1000u) ? 600u : launch_etb_pct_x10;
         const uint32_t hyst = (launch_rpm_hyst_x10 == 0u) ? 100u : launch_rpm_hyst_x10;
 
-        // Sem embreagem, o launch só vale parado: com a velocidade do veículo conhecida (CAN) e
-        // acima de 20 km/h ele não arma, senão capava a borboleta (60%) e cortava o giro em
-        // marcha normal. Sem sinal de velocidade mantém o comportamento "street-lite".
+        // SEG-8 (fail-safe): sem embreagem, o launch só vale parado. Exige velocidade
+        // do veículo CONHECIDA (CAN fresco) e ≤ 20 km/h. Sem sinal (id não configurado,
+        // timeout, módulo desligado) INIBE em vez de assumir parado — antes armava em
+        // andamento normal, capando a borboleta (60%) e cortando o giro em estrada.
         uint16_t launch_veh_kmh = 0u;
-        const bool launch_moving = vehicle_speed_kmh(launch_veh_kmh, ::millis()) && launch_veh_kmh > 20u;
+        const bool launch_speed_known = vehicle_speed_kmh(launch_veh_kmh, ::millis());
+        const bool launch_moving = !launch_speed_known || launch_veh_kmh > 20u;
         if (!en || launch_moving ||
             (out.limp_reason & (TORQUE_LIMP_NO_CALIB | TORQUE_LIMP_REV_CUT)) != 0u) {
             g_launch_state = LaunchState::Idle;

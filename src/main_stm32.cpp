@@ -94,7 +94,7 @@ static int16_t g_torque_spark_retard_deg = 0;
 static uint8_t g_last_pw_ms_x10   = 0u;
 static int8_t  g_last_stft_pct    = 0;
 static uint8_t g_last_lambda_target_d4 = 0u;
-// MAP fundido do último tick de 2ms — fonte única p/ os consumidores de 100ms
+// MAP estimado do último tick de 2ms — fonte única p/ os consumidores de 100ms
 // (STFT/alvo λ): usar o sensor cru ali dava alvo≠combustível na fronteira de célula.
 static uint16_t g_last_map_fused_x100 = 0u;
 static int8_t  g_last_ltft_pct    = 0;
@@ -633,16 +633,68 @@ uint32_t g_t_log_ms = g_t2ms_;
             // Flex fuel: stoich AFR from ethanol % (E0 = 14.7, E100 = 9.0,
             // linear) as a runtime override — the configured stoich (page 0)
             // is never overwritten, so it cannot be burned to flash.
-            ems::engine::fuel_set_stoich_override_x100(
-                ems::hal::flex_fuel_valid()
-                    ? static_cast<uint16_t>(1470u - (ems::hal::flex_fuel_ethanol_pct() * 570u) / 100u)
-                    : 0u);
+            // SEN-3: um único período glitchado não muda o etanol (confirma N leituras
+            // estáveis); o stoich aplicado tem slew (nunca degrau); perda de sinal decai
+            // suavemente para o configurado em vez de saltar (E85 → 14.7 = ~30% lean súbito).
+            {
+                static uint16_t s_flex_stoich_x100 = 0u;   // 0 = sem override (configurado)
+                static uint16_t s_flex_last_pct = 0u;
+                static uint8_t  s_flex_stable_cnt = 0u;
+                constexpr uint16_t kFlexSlewX100PerTick = 5u;  // 0.05 AFR/100ms = 0.5 AFR/s
+                constexpr uint8_t  kFlexStableTicks = 3u;      // 300 ms estável antes de mover
+                const uint16_t rest_x100 = ems::engine::cfg::g_eng_cfg.stoich_afr_x100;
+
+                if (ems::hal::flex_fuel_valid()) {
+                    const uint16_t pct = ems::hal::flex_fuel_ethanol_pct();
+                    if (pct == s_flex_last_pct) {
+                        if (s_flex_stable_cnt < 255u) { ++s_flex_stable_cnt; }
+                    } else {
+                        s_flex_stable_cnt = 0u;
+                        s_flex_last_pct = pct;
+                    }
+                    if (s_flex_stable_cnt >= kFlexStableTicks) {
+                        const uint16_t target =
+                            static_cast<uint16_t>(1470u - (pct * 570u) / 100u);
+                        if (s_flex_stoich_x100 == 0u) {
+                            s_flex_stoich_x100 = target;   // primeira aquisição estável
+                        } else if (target > s_flex_stoich_x100) {
+                            const uint16_t d = static_cast<uint16_t>(target - s_flex_stoich_x100);
+                            s_flex_stoich_x100 = static_cast<uint16_t>(
+                                s_flex_stoich_x100 + ((d > kFlexSlewX100PerTick) ? kFlexSlewX100PerTick : d));
+                        } else {
+                            const uint16_t d = static_cast<uint16_t>(s_flex_stoich_x100 - target);
+                            s_flex_stoich_x100 = static_cast<uint16_t>(
+                                s_flex_stoich_x100 - ((d > kFlexSlewX100PerTick) ? kFlexSlewX100PerTick : d));
+                        }
+                    }
+                } else if (s_flex_stoich_x100 != 0u) {
+                    // Sinal perdido: decai para o stoich configurado; ao atingi-lo, desliga
+                    // o override (volta ao caminho configurado). Nunca um degrau.
+                    if (s_flex_stoich_x100 > rest_x100) {
+                        const uint16_t d = static_cast<uint16_t>(s_flex_stoich_x100 - rest_x100);
+                        s_flex_stoich_x100 = static_cast<uint16_t>(
+                            s_flex_stoich_x100 - ((d > kFlexSlewX100PerTick) ? kFlexSlewX100PerTick : d));
+                    } else if (s_flex_stoich_x100 < rest_x100) {
+                        const uint16_t d = static_cast<uint16_t>(rest_x100 - s_flex_stoich_x100);
+                        s_flex_stoich_x100 = static_cast<uint16_t>(
+                            s_flex_stoich_x100 + ((d > kFlexSlewX100PerTick) ? kFlexSlewX100PerTick : d));
+                    } else {
+                        s_flex_stoich_x100 = 0u;   // chegou ao configurado → override off
+                    }
+                    s_flex_stable_cnt = 0u;
+                }
+                ems::engine::fuel_set_stoich_override_x100(s_flex_stoich_x100);
+            }
             const auto snap    = ems::drv::ckp_snapshot();
             const auto sensors = ems::drv::sensors_get();
 
             // Baro depois de 2 s parado. Vácuo, MAP fora de faixa ou ADC a
             // recuperar não entram: o valor anterior fica e a tentativa repete.
-            if (snap.rpm_x10 == 0u) {
+            // SYNC-4: gate por ckp_engine_still (rpm==0 E sem atividade de virabrequim),
+            // não só rpm_x10==0 — crank prolongado sem sync ou perda de sync sustentada
+            // mantêm rpm=0 com o motor a girar e aprendiam a pressão do coletor como baro
+            // (mistura pobre persistente até ~30%). Mesmo gate do flush de Flash.
+            if (ems::drv::ckp_engine_still(ems::hal::tim5_count())) {
                 if (g_baro_stopped_since_ms == 0u) {
                     g_baro_stopped_since_ms = now;
                     g_baro_sampled = false;
@@ -658,7 +710,10 @@ uint32_t g_t_log_ms = g_t2ms_;
                 g_baro_stopped_since_ms = 0u;
             }
 
-            // Misfire: reporte de DTCs acumulados no período de 100ms
+            // Misfire: reporte de DTCs por TAXA — 5 eventos numa janela de 100 ms.
+            // SPK-7: limpa o contador a cada tick (este slot é de 100 ms), pelo que cada
+            // leitura mede os eventos deste período. Antes só limpava ao atingir ≥5,
+            // deixando eventos esporádicos acumular ao longo de minutos → DTC falso.
             if (snap.state == ems::drv::SyncState::FULL_SYNC) {
                 constexpr ems::engine::DiagnosticCode kMisfireCodes[4] = {
                     ems::engine::DiagnosticCode::MISFIRE_CYLINDER_1,
@@ -667,18 +722,18 @@ uint32_t g_t_log_ms = g_t2ms_;
                     ems::engine::DiagnosticCode::MISFIRE_CYLINDER_4,
                 };
                 for (uint8_t c = 0u; c < 4u; ++c) {
-                    if (ems::engine::misfire_get_event_count(c) >=
-                        ems::engine::kMisfireFaultThreshold) {
+                    const uint8_t n = ems::engine::misfire_get_event_count(c);
+                    ems::engine::misfire_clear_events(c);
+                    if (n >= ems::engine::kMisfireFaultThreshold) {
                         ems::engine::DiagnosticManager::report_fault(
                             kMisfireCodes[c],
                             ems::engine::FaultSeverity::WARNING);
-                        ems::engine::misfire_clear_events(c);
                     }
                 }
             }
 
             if (snap.state == ems::drv::SyncState::FULL_SYNC) {
-                // MAP fundido (mesma fonte do cálculo de combustível de 2ms):
+                // MAP estimado (mesma fonte do cálculo de combustível de 2ms):
                 // o cru daqui divergia na fronteira de célula → alvo λ do
                 // gauge oscilava sem o ponto de operação mudar.
                 const uint16_t map_bar_x100 = clamp_u16(
@@ -729,7 +784,7 @@ uint32_t g_t_log_ms = g_t2ms_;
                     xtau_learning_ok && !ae_active;
                 ems::engine::xtau_autocalib_update(
                     snap.rpm_x10,
-                    map_bar_x100,  // MAP fundido (mesma fonte do PW 2ms)
+                    map_bar_x100,  // MAP estimado (mesma fonte do PW 2ms)
                     static_cast<int16_t>(lambda_target_x1000),
                     static_cast<int16_t>(ems::app::can_stack_lambda_milli_safe(now)),
                     sensors.clt_degc_x10,

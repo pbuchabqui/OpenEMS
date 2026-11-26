@@ -86,10 +86,20 @@ void misfire_rebuild_map() noexcept {
     for (uint8_t c = 0u; c < kN; ++c) {
         const uint8_t phase = g_cyl_tdc[c].phase_A ? 0u : 1u;
         for (uint8_t t = 0u; t < ems::engine::kMisfireWindowTeeth; ++t) {
-            const uint8_t tooth = g_cyl_tdc[c].tdc_tooth + t;
-            if (tooth < ems::engine::kRealTeeth60_2) {
-                g_tooth_to_cyl[phase][tooth] = static_cast<int8_t>(c);
+            // SPK-1: a janela de potência (10 dentes = 60°) pode cruzar o gap 60-2.
+            // Antes, dentes ≥58 eram descartados → TDC no dente ≥49 deixava a janela
+            // incompleta (g_power_teeth nunca atingia 10) e a deteção desse cilindro
+            // ficava silenciosamente desativada, com g_power_sum a acumular para sempre.
+            // Agora faz wrap: após o dente 57 vem o dente 0 da revolução seguinte (fase
+            // oposta). O CKP publica o período do gap normalizado, pelo que a razão
+            // power/pred se mantém válida através do gap.
+            uint16_t abs = static_cast<uint16_t>(g_cyl_tdc[c].tdc_tooth) + t;
+            uint8_t ph = phase;
+            if (abs >= ems::engine::kRealTeeth60_2) {
+                abs = static_cast<uint16_t>(abs - ems::engine::kRealTeeth60_2);
+                ph ^= 1u;
             }
+            g_tooth_to_cyl[ph][abs] = static_cast<int8_t>(c);
         }
     }
 }
@@ -142,14 +152,18 @@ void misfire_on_tooth(const CkpSnapshot& snap) noexcept {
 
     // Lê máscara de ignição: cilindros com DWELL inibido não têm combustão real
     const uint8_t ign_mask = static_cast<uint8_t>(::ecu_sched_get_ign_inhibit_mask());
+    // SPK-2: cortes fuel-only (rev limiter hard, boost, lambda, duty) mantêm a faísca
+    // mas não há combustão → desaceleração forte → falso misfire em todos os cilindros.
+    // Inibir também pela máscara de injeção (reset da janela parcial, como na ignição).
+    const uint8_t inj_mask = static_cast<uint8_t>(::ecu_sched_get_inj_inhibit_mask());
 
-    // Cilindro com faísca inibida pelo rev limiter: reseta apenas a janela parcial.
+    // Cilindro com faísca ou combustível inibido: reseta apenas a janela parcial.
     // FIX C6: g_event_count NÃO deve ser zerado aqui. Esse contador acumula
-    // eventos de janelas COMPLETAS anteriores ao corte; apaGá-lo destrói
+    // eventos de janelas COMPLETAS anteriores ao corte; apagá-lo destrói
     // histórico real de misfires (ex: vela ruim antes de atingir o limitador).
     // Falsos positivos do corte estão em g_power_sum_ns (janela parcial) —
     // zerando esta janela é suficiente para evitá-los.
-    if ((ign_mask >> c) & 1u) {
+    if ((((ign_mask >> c) & 1u) != 0u) || (((inj_mask >> c) & 1u) != 0u)) {
         g_power_sum_ns[c] = 0u;
         g_pred_sum_ns[c]  = 0u;
         g_power_teeth[c]  = 0u;

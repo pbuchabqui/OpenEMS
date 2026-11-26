@@ -887,6 +887,14 @@ int16_t fuel_update_stft(uint32_t rpm_x10,
     // LTFT IIR + LEARN: adapt enable + min RPM + MAP estável. STFT global sempre em CL.
     bool ltft_adapt_ok = (ltft_adapt_enable != 0u) &&
         (rpm_x10 >= static_cast<uint32_t>(ltft_adapt_min_rpm_x10));
+    // FUEL-2: plausibilidade de O2. λ muito pobre SOB CARGA ALTA é sensor preso/implausível
+    // (alvo nessas células é rico), não uma correção real — congela o LTFT para não aprender
+    // o defeito até +25%/célula (trim total +40%: rico, misfire, catalisador). NÃO bloqueia
+    // correções legítimas em cruzeiro (λ~1.0–1.1, carga moderada) nem a tomada do LTFT sobre
+    // correções grandes reais (gate por saturação do STFT fazia isso e estava errado).
+    if (lambda_measured_x1000 > 1300 && map_bar_x100 > 150u) {
+        ltft_adapt_ok = false;
+    }
     if (ltft_adapt_ok && g_ltft_have_prev_map) {
         if (abs_i32(static_cast<int32_t>(map_bar_x100) -
                     static_cast<int32_t>(g_ltft_prev_map_bar_x100)) >

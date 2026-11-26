@@ -17,7 +17,7 @@ struct UiRealtimeData {
     int8_t stft_p100;
     uint16_t status_bits;
     uint8_t reserved[52];
-    // MAP fundido (sensor+modelo, bar×100) e PW de fluxo líquido (µs, pré-dead-time/
+    // MAP estimado (sensor; modelo se o sensor falha, bar×100) e PW de fluxo líquido (µs, pré-dead-time/
     // pré-xtau/pré-ΔP/pré-S-curve) latchados no mesmo tick de 2ms que alimenta o
     // cálculo de combustível — diagnóstico do descasamento entre o MAP bruto exibido
     // (reamostrado a cada poll) e o valor que de facto gerou o PW.
@@ -57,7 +57,7 @@ void ui_set_rev_limit_active(bool active) noexcept;
 
 /// Chamado do loop de fundo (20 ms) junto com ui_update_rt_sched_diag.
 
-/// Latch do MAP fundido (bar×100) e PW de fluxo líquido (µs) do tick de 2ms de
+/// Latch do MAP estimado (bar×100) e PW de fluxo líquido (µs) do tick de 2ms de
 /// cálculo de combustível — chamado a cada iteração, independente de sync.
 void ui_update_rt_map_fuel(uint16_t map_fused_bar_x100, uint32_t net_pw_us) noexcept;
 

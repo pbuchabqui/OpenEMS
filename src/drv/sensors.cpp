@@ -46,6 +46,7 @@ constexpr uint16_t kFuelPressMinValidRaw = 205u;
 struct FaultTracker {
     SensorRange range;
     uint8_t     consecutive_bad;
+    uint8_t     consecutive_good;   // SEN-2: debounce de cura (N boas consecutivas)
     bool        active;
 };
 
@@ -60,14 +61,14 @@ struct FaultTracker {
 //         FUEL(6): 50..4050  — transdutor pressão com dead-band nas bordas
 //         OIL (7): 50..4050  — idem
 constexpr FaultTracker kDefaultFault[8] = {
-    {{  50u, 4095u}, 0u, false},  // MAP
-    {{  10u, 4095u}, 0u, false},  // MAF
-    {{  50u, 4095u}, 0u, false},  // TPS
-    {{ 100u, 3800u}, 0u, false},  // CLT
-    {{ 100u, 3900u}, 0u, false},  // IAT
-    {{  10u, 4095u}, 0u, false},  // O2
-    {{  50u, 4050u}, 0u, false},  // FUEL_PRESS
-    {{  50u, 4050u}, 0u, false},  // OIL_PRESS
+    {{  50u, 4095u}, 0u, 0u, false},  // MAP
+    {{  10u, 4095u}, 0u, 0u, false},  // MAF
+    {{  50u, 4095u}, 0u, 0u, false},  // TPS
+    {{ 100u, 3800u}, 0u, 0u, false},  // CLT
+    {{ 100u, 3900u}, 0u, 0u, false},  // IAT
+    {{  10u, 4095u}, 0u, 0u, false},  // O2
+    {{  50u, 4050u}, 0u, 0u, false},  // FUEL_PRESS
+    {{  50u, 4050u}, 0u, 0u, false},  // OIL_PRESS
 };
 
 // FIX-6 (BUG-10): Double buffering para SensorData — elimina race condition
@@ -333,11 +334,16 @@ inline void apply_fault(SensorId id, uint16_t raw) noexcept {
     const bool bad = (raw < f.range.min_raw) || (raw > f.range.max_raw);
 
     if (bad) {
+        f.consecutive_good = 0u;
         if (f.consecutive_bad < 255u) { ++f.consecutive_bad; }
         if (f.consecutive_bad >= kFaultLimit) { f.active = true; }
     } else {
         f.consecutive_bad = 0u;
-        f.active = false;
+        if (f.consecutive_good < 255u) { ++f.consecutive_good; }
+        // SEN-2: cura com debounce — N amostras boas consecutivas, não uma só.
+        // Antes, 1 amostra boa curava → conector intermitente oscilava corte/retoma
+        // a ~5 Hz com o motor em andamento. Simétrico à confirmação de 3 más.
+        if (f.consecutive_good >= kFaultLimit) { f.active = false; }
     }
 
     const uint8_t bit = sensor_bit(id);
@@ -723,8 +729,10 @@ void sensors_tick_50ms() noexcept {
         // e limpa faults para não acionarem proteção de corte.
         g_fault[static_cast<uint8_t>(SensorId::FUEL_PRESS)].active = false;
         g_fault[static_cast<uint8_t>(SensorId::FUEL_PRESS)].consecutive_bad = 0u;
+        g_fault[static_cast<uint8_t>(SensorId::FUEL_PRESS)].consecutive_good = 0u;
         g_fault[static_cast<uint8_t>(SensorId::OIL_PRESS)].active = false;
         g_fault[static_cast<uint8_t>(SensorId::OIL_PRESS)].consecutive_bad = 0u;
+        g_fault[static_cast<uint8_t>(SensorId::OIL_PRESS)].consecutive_good = 0u;
         g_data_staging.fuel_press_bar_x1000 = g_bench_fuel_press_bar_x1000;
         g_data_staging.oil_press_bar_x1000  = g_bench_oil_press_bar_x1000;
         return;

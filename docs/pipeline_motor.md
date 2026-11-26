@@ -1,6 +1,6 @@
 # Pipeline de controle do motor
 
-> **Status:** vigente · validado 2026-11-17 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-25 (doc-check + conferência pontual contra o código)
 
 ## Pipeline De Controle Do Motor
 
@@ -72,8 +72,13 @@ Avanco em decimos de grau de ponta a ponta (tabela interpolada a 0,1°, correcoe
 
 Premissa de projeto:
 
-- O caminho critico é agendado por hardware output compare (TIM5_CH3): o OC arma
-  o tick de despacho e a ISR escreve o BSRR do canal — não há bit-bang em espera.
+- O TIM5_CH3 (output compare) só **acorda** a ISR no tick agendado; o pino **não**
+  muda em hardware. A ISR escreve o BSRR do canal, então o instante físico leva a
+  latência de entrada da exceção, a preempção por IRQ de prioridade igual ou maior
+  e as seções críticas.
+  O OC toggle/PWM sincronizado não é usado em INJ/IGN. Não há bit-bang em espera.
+  Jitter e erro angular nos pinos IGN: `docs/bench_test_manual.md` T7d (medida em
+  bancada ainda não feita); não há teste equivalente para INJ.
 - A ISR arma o proximo evento e actualiza estado; a escrita GPIO só é permitida
   header-inline (`out_pin_write`), nunca lógica de fila noutro `.cpp`.
 - Janelas longas devem lidar com limite de contador por rearmamento/near-time, sem perder precisao perto do evento.

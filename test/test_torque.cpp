@@ -243,6 +243,12 @@ void test_torque_manager_cpp_update(void) {
         ems::engine::launch_etb_pct_x10 = 600u;
         ems::engine::launch_app_arm_x10 = 200u;
         ems::engine::launch_app_disarm_x10 = 50u;
+        // SEG-8: launch agora exige velocidade CAN válida ≈0 para armar (fail-safe).
+        ems::app::CanSignalDef veh = {};
+        veh.id = 0x260u; veh.byte_lo = 0u; veh.byte_hi = 1u; veh.mask = 0xFFFFu; veh.timeout_ms = 0u;
+        ems::app::can_rx_map_set(ems::app::CanRxSignal::SPEED_KMH, veh);
+        const uint8_t stopped[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
+        ems::app::can_rx_map_process(0x260u, stopped, 8u, 1000u);
         snap.rpm_x10 = 50000u;  // 5000 > 4500 → cut
         sens.app_pct_x10 = 800u;  // armed
         out = ems::engine::torque_manager_update(snap, sens, true, false, false, 8500u, 2u);
@@ -253,6 +259,28 @@ void test_torque_manager_cpp_update(void) {
         sens.app_pct_x10 = 20u;
         out = ems::engine::torque_manager_update(snap, sens, true, false, false, 8500u, 2u);
         CHECK_EQ(out.launch_active, 0u, "launch disarms when APP low");
+        ems::app::CanSignalDef off = {};
+        ems::app::can_rx_map_set(ems::app::CanRxSignal::SPEED_KMH, off);
+        ems::engine::torque_launch_force_enable(0u);
+        snap.rpm_x10 = 15000u;
+        sens.app_pct_x10 = 500u;
+    }
+
+    // ── Launch fail-safe (SEG-8): sem velocidade CAN não arma ──────────────
+    section("torque_manager (SEG-8): launch inibe sem sinal de velocidade válido");
+    {
+        ems::engine::torque_manager_reset();
+        etb_cal_valid = 1u;
+        ems::app::CanSignalDef off = {};
+        ems::app::can_rx_map_set(ems::app::CanRxSignal::SPEED_KMH, off);
+        ems::engine::torque_launch_force_enable(1u);
+        ems::engine::launch_rpm_x10 = 45000u;
+        ems::engine::launch_app_arm_x10 = 200u;
+        snap.rpm_x10 = 50000u;
+        sens.app_pct_x10 = 800u;   // APP alto: antes armava "street-lite" sem velocidade
+        out = ems::engine::torque_manager_update(snap, sens, true, false, false, 8500u, 2u);
+        CHECK_EQ(out.launch_active, 0u, "sem velocidade CAN: launch não arma (fail-safe)");
+        CHECK_TRUE((out.limp_reason & TORQUE_ACTIVE_LAUNCH) == 0u, "sem flag ACTIVE_LAUNCH");
         ems::engine::torque_launch_force_enable(0u);
         snap.rpm_x10 = 15000u;
         sens.app_pct_x10 = 500u;

@@ -172,6 +172,22 @@ void test_sensors_diag_adc_recovery(void) {
     DiagnosticManager::init();
 }
 
+void test_sensors_diag_dma_fault(void) {
+    section("sensors_diag (R1/SEN-5): erro DMA do ADC gera DTC WARNING");
+    diag_setup();
+    adc_test_set_dma_fault_count(0u);
+    sensors_diag_poll();
+    CHECK_FALSE(DiagnosticManager::is_fault_active(DiagnosticCode::ADC_DMA_FAULT),
+                "sem erros DMA: sem DTC");
+    adc_test_set_dma_fault_count(3u);
+    sensors_diag_poll();
+    DiagnosticEvent ev{};
+    const bool found = DiagnosticManager::get_event_copy(DiagnosticCode::ADC_DMA_FAULT, ev);
+    CHECK_TRUE(found && ev.severity == FaultSeverity::WARNING, "R1: erros DMA → DTC WARNING");
+    adc_test_set_dma_fault_count(0u);
+    DiagnosticManager::init();
+}
+
 void test_sensors_reset_zeroes_volatile_buffers(void) {
     section("sensors: reset zera os buffers volatile campo a campo (sem const_cast)");
     diag_setup();

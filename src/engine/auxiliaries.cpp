@@ -55,6 +55,11 @@ constexpr int16_t kDrpmEnableMaxX10PerSec = 2000;
 
 constexpr uint32_t kOverboostDurationMs = 500u;
 constexpr uint16_t kOverboostMarginBarX1000 = 200u;
+// SEG-13: o failsafe não limpa num único tick abaixo do limiar (chatter a 20 ms
+// com MAP a oscilar na fronteira). Exige MAP abaixo do limiar MENOS histerese,
+// sustentado, antes de voltar ao PID.
+constexpr uint16_t kOverboostExitHystBarX1000 = 100u;
+constexpr uint32_t kOverboostExitMs = 500u;
 
 constexpr uint32_t kVvtConfirmTimeoutMs = 200u;
 
@@ -151,6 +156,7 @@ struct AuxState {
     int16_t wg_integrator_x10;
     uint32_t wg_overboost_ms;
     bool wg_failsafe;
+    uint32_t wg_failsafe_clear_ms;
     uint16_t ewg_position_demand_x10;
 
     uint16_t vvt_esc_duty_x10;
@@ -241,11 +247,29 @@ void run_wastegate_control(const ems::drv::CkpSnapshot& snap,
     (void)ems::engine::vehicle_gear(gear, millis());  // fallback 0 se CAN off
     const uint16_t target_bar_x1000 = lookup_boost_target(snap.rpm_x10, gear);
 
-    if (s.map_bar_x1000 > static_cast<uint16_t>(target_bar_x1000 + kOverboostMarginBarX1000)) {
+    // SEG-13: comparação em uint32 — o cast uint16 de (target+margem) dava a volta
+    // com alvo > 65335 (página sem clamp superior) e tornava o failsafe permanente.
+    const uint32_t trip_bar_x1000 =
+        static_cast<uint32_t>(target_bar_x1000) + kOverboostMarginBarX1000;
+    const uint32_t clear_bar_x1000 = (trip_bar_x1000 > kOverboostExitHystBarX1000)
+        ? (trip_bar_x1000 - kOverboostExitHystBarX1000) : 0u;
+    if (s.map_bar_x1000 > trip_bar_x1000) {
         g.wg_overboost_ms += kTick20ms;
+        g.wg_failsafe_clear_ms = 0u;
     } else {
         g.wg_overboost_ms = 0u;
-        g.wg_failsafe = false;
+        if (g.wg_failsafe) {
+            // Saída com histerese + tempo: um tick abaixo do limiar não limpa.
+            if (s.map_bar_x1000 < clear_bar_x1000) {
+                g.wg_failsafe_clear_ms += kTick20ms;
+                if (g.wg_failsafe_clear_ms >= kOverboostExitMs) {
+                    g.wg_failsafe = false;
+                    g.wg_failsafe_clear_ms = 0u;
+                }
+            } else {
+                g.wg_failsafe_clear_ms = 0u;
+            }
+        }
     }
 
     if (g.wg_overboost_ms >= kOverboostDurationMs) {

@@ -16,3 +16,4 @@ VB[^\n]{0,30}(Vin wide|entrada do regulador)|Vin wide[^\n]{0,60}P2  ->  VB (P2 p
 PB12 ?/ ?PB13[^\n]{0,30}\| ?29|29[–-]30 \| \*\*PB12  ->  no P1 da WeAct, 29/30 = PB10/GND e 31/32 = PB12/PB13 (SchDoc renderizado em 2026-11-22)
 MAX9924[^\n]{0,80}(push-pull|push pull)[^\n]{0,40}(5 ?V)|saída do MAX9924[^\n]{0,60}(conferir|memória)  ->  o COUT do MAX9924 é dreno aberto (ficha Maxim, pino 7, pull-up de 10 kΩ); a carrier puxa para 3,3 V
 `CKP_VR-`/`CKP_HALL`  ->  J5 tem pinos separados para CKP_VR- e CKP_HALL (esquemático de 2026-11-23); compartilhar o pino colocava o pull-up do Hall na entrada do MAX9924
+T7d[^\n]{0,80}(INJ e IGN|pinos INJ)|mesma classe de jitter do agendador por software do rusEFI  ->  T7d mede só IGN (título em docs/bench_test_manual.md); não há teste de INJ, e a comparação com o rusEFI não tinha fonte (corrigido em 2026-11-25)

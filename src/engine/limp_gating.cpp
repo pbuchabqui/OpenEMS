@@ -45,6 +45,8 @@ bool     g_had_oil_after_start   = false;
 bool     g_seen_running          = false;
 uint32_t g_run_start_ms          = 0u;
 bool     g_lambda_cut            = false;
+bool     g_lambda_blind_cut      = false;
+bool     g_lambda_ever_valid     = false;
 bool     g_lambda_seen           = false;
 uint32_t g_lambda_good_ms        = 0u;
 uint32_t g_oil_low_ms            = 0u;
@@ -81,6 +83,8 @@ void limp_gating_test_reset() noexcept {
     g_seen_running = false;
     g_run_start_ms = 0u;
     g_lambda_cut = false;
+    g_lambda_blind_cut = false;
+    g_lambda_ever_valid = false;
     g_lambda_seen = false;
     g_lambda_good_ms = 0u;
     g_oil_low_ms = 0u;
@@ -105,6 +109,8 @@ void limp_gating_set_protect_disable(uint16_t mask) noexcept {
     }
     if ((g_protect_disable & kProtectDisLambda) != 0u) {
         g_lambda_cut = false;
+        g_lambda_blind_cut = false;
+        g_lambda_ever_valid = false;
         g_lambda_seen = false;
     }
 }
@@ -161,8 +167,12 @@ LimpGatingResult limp_gating_update(const LimpGatingInputs& in) noexcept {
         !oil_off && in.oil_fault && !in.cranking && (in.rpm_x10 > 0u);
     const bool fuel_rail_cut =
         !rail_off && in.fuel_press_fault && (in.rpm_x10 > kFuelRailProtectRpmX10);
+    // SEG-2: overtemp crítico corta em qualquer rpm com motor a marchar (inclusive
+    // ralenti). Cranking excluído para permitir partida a quente. O limiar de rpm
+    // do óleo NÃO se reutiliza aqui (era o ponto cego: ventoinha avariada em idle).
     const bool overtemp_cut =
-        !ot_off && in.overtemp_crit && (in.rpm_x10 > kOilProtectRpmX10);
+        !ot_off && in.overtemp_crit && !in.cranking &&
+        (in.rpm_x10 > kOvertempProtectRpmX10);
 
     const bool running = !in.cranking && (in.rpm_x10 > 0u);
     bool oil_after_start_cut = false;
@@ -227,6 +237,8 @@ LimpGatingResult limp_gating_update(const LimpGatingInputs& in) noexcept {
     const uint16_t lam_timeout = lambda_protect_timeout_ms;
     if (lam_off || lam_timeout == 0u) {
         g_lambda_cut = false;
+        g_lambda_blind_cut = false;
+        g_lambda_ever_valid = false;
         g_lambda_seen = false;
     } else {
         const bool in_band =
@@ -235,7 +247,12 @@ LimpGatingResult limp_gating_update(const LimpGatingInputs& in) noexcept {
         const uint16_t max_lam = static_cast<uint16_t>(
             in.lambda_target_x1000 + lambda_protect_dev_x1000);
         const bool lean = in.lambda_valid && (in.lambda_x1000 > max_lam);
-        const bool currently_good = !in_band || !lean;
+        // SEG-10: WBO2 que CAI dentro da banda é condição de falha (antes falhava-aberto:
+        // o timer nunca expirava sem lambda_valid). Mas só se já houve leitura válida —
+        // motor sem WBO2 instalado (open-loop, ever_valid=false) não corta por isto.
+        if (in.lambda_valid) { g_lambda_ever_valid = true; }
+        const bool blind = in_band && !in.lambda_valid && g_lambda_ever_valid;
+        const bool currently_good = !in_band || (!lean && !blind);
         if (!g_lambda_seen || currently_good) {
             g_lambda_good_ms = in.now_ms;
             g_lambda_seen = true;
@@ -243,6 +260,7 @@ LimpGatingResult limp_gating_update(const LimpGatingInputs& in) noexcept {
         if (!g_lambda_cut &&
             (in.now_ms - g_lambda_good_ms) >= static_cast<uint32_t>(lam_timeout)) {
             g_lambda_cut = true;
+            g_lambda_blind_cut = blind;
         }
         // FOME restore: lean-out cut lifts only after leaving the load/rpm/TPS
         // band (driver lift), not the first good AFR sample at WOT.
@@ -250,9 +268,15 @@ LimpGatingResult limp_gating_update(const LimpGatingInputs& in) noexcept {
             (in.rpm_x10 < lambda_protect_min_rpm_x10) ||
             (in.map_bar_x100 < lambda_protect_min_load_bar_x100) ||
             (in.tps_pct_x10 < 200u);
-        if (g_lambda_cut && in.lambda_valid &&
-            (in.lambda_x1000 <= max_lam) && restore_band) {
+        const bool lean_ok = in.lambda_valid && (in.lambda_x1000 <= max_lam);
+        // Corte por WBO2 cego: restaura ao sair da banda (perigo gone) OU quando o
+        // feedback volta são — não pode ficar preso à espera de um O2 que não volta.
+        const bool restore = g_lambda_blind_cut
+            ? (restore_band || lean_ok)
+            : (restore_band && lean_ok);
+        if (g_lambda_cut && restore) {
             g_lambda_cut = false;
+            g_lambda_blind_cut = false;
             g_lambda_good_ms = in.now_ms;
         }
     }

@@ -517,6 +517,50 @@ void test_limp_gating_cut_families(void) {
         CHECK_TRUE(r.allow_ignition, "faísca continua no corte de lambda");
     }
 
+    // SEG-10: WBO2 que CAI dentro da banda arma o corte (antes falhava-aberto: o timer
+    // nunca expirava sem lambda_valid). Restaura ao sair da banda mesmo sem O2.
+    begin();
+    {
+        auto in = healthy();
+        in.rpm_x10 = 25000u;
+        in.map_bar_x100 = 80u;
+        in.tps_pct_x10 = 800u;        // WOT: fora da condição de "lift" do restore
+        in.lambda_valid = true;       // WBO2 presente e são
+        in.now_ms = 9000u;
+        (void)limp_gating_update(in); // leitura válida establishes ever_valid
+        in.lambda_valid = false;      // CAN drop em plena carga
+        in.now_ms = 10000u;
+        auto r = limp_gating_update(in);
+        CHECK_EQ(r.inj_inhibit_mask, 0u, "lambda cego: primeiro tick após drop ainda não corta");
+        in.now_ms = 12000u;
+        r = limp_gating_update(in);
+        CHECK_EQ(r.inj_inhibit_mask, 0x0Fu, "lambda cego no tempo corta (não falha-aberto)");
+        CHECK_TRUE((g_fuel_cut_reasons & kFuelCutLambda) != 0u, "razão lambda (cego)");
+        in.now_ms = 12500u;
+        r = limp_gating_update(in);
+        CHECK_EQ(r.inj_inhibit_mask, 0x0Fu, "lambda cego: corte segura enquanto na banda");
+        in.map_bar_x100 = 30u;        // sai da banda de carga (lift)
+        in.now_ms = 13000u;
+        r = limp_gating_update(in);
+        CHECK_EQ(r.inj_inhibit_mask, 0u, "lambda cego: sair da banda restaura sem O2");
+    }
+
+    // SEG-10: motor SEM WBO2 instalado (nunca houve leitura válida) não corta por cego
+    // — open-loop é legítimo; o corte por cego só vale quando o sensor caiu.
+    begin();
+    {
+        auto in = healthy();
+        in.rpm_x10 = 25000u;
+        in.map_bar_x100 = 80u;
+        in.tps_pct_x10 = 800u;
+        in.lambda_valid = false;
+        in.now_ms = 10000u;
+        (void)limp_gating_update(in);
+        in.now_ms = 15000u;           // 5 s > timeout, mas nunca houve WBO2
+        const auto r = limp_gating_update(in);
+        CHECK_EQ(r.inj_inhibit_mask, 0u, "sem WBO2 instalado: não corta por cego (open-loop)");
+    }
+
     begin();
     {
         auto in = healthy();
@@ -1235,19 +1279,21 @@ void test_limp_gating_hysteresis_and_protect(void) {
         oil_min_after_start_bar_x1000 = 0u;
     }
 
-    // ── Sobretemperatura: só acima de kOilProtectRpmX10; corta injeção e faísca ──
+    // ── Sobretemperatura (SEG-2): corta em qualquer rpm a marchar, inclusive ralenti;
+    //    não corta em cranking (partida a quente). Limiar de rpm do óleo não se aplica. ──
     begin();
     {
         auto in = healthy();
         in.overtemp_crit = true;
-        in.rpm_x10 = kOilProtectRpmX10;       // não maior que o limite: ainda não corta
-        CHECK_EQ(limp_gating_update(in).inj_inhibit_mask, 0u, "overtemp: no limite de rpm não corta");
-        in.rpm_x10 = kOilProtectRpmX10 + 1u;
+        in.rpm_x10 = 8000u;       // ralenti: comportamento antigo só cortava >1500 rpm
         auto r = limp_gating_update(in);
-        CHECK_EQ(r.inj_inhibit_mask, 0x0Fu, "overtemp: acima do limite de rpm corta injeção");
+        CHECK_EQ(r.inj_inhibit_mask, 0x0Fu, "overtemp: corta injeção mesmo ao ralenti");
         CHECK_EQ(r.ign_inhibit_mask, 0x0Fu, "overtemp: corta também a faísca");
         CHECK_TRUE((g_fuel_cut_reasons & kFuelCutOvertemp) != 0u, "overtemp: razão de combustível");
         CHECK_TRUE((g_spark_cut_reasons & kSparkCutOvertemp) != 0u, "overtemp: razão de faísca");
+        in.cranking = true;
+        CHECK_EQ(limp_gating_update(in).inj_inhibit_mask, 0u, "overtemp: não corta em cranking");
+        in.cranking = false;
         in.overtemp_crit = false;
         r = limp_gating_update(in);
         CHECK_EQ(r.inj_inhibit_mask, 0u, "overtemp: cessou → injeção liberada (máscara volta a 0)");

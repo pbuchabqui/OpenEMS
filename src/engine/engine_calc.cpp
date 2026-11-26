@@ -223,9 +223,9 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
         snap.rpm_x10,
         sensors.iat_degc_x10,
         !map_fault);
-    // Healthy sensor: the estimator returns it unchanged, so the PW multiply can keep the 0.1 kPa
-    // digit. Model-only (fault): the estimate is whole kPa.
-    const uint16_t map_kpa_x10 = (!map_fault && map_bar_x100 == map_bar_x100_sensor)
+    // Estimator in sensor mode (0): the estimate is the sensor, so the PW multiply keeps its 0.1 kPa
+    // digit. Model-only (2, sensor fault): the estimate is whole kPa.
+    const uint16_t map_kpa_x10 = (map_estimator_get_state().estimator_mode == 0u)
         ? map_x10_sensor
         : static_cast<uint16_t>(map_bar_x100 * 10u);
     const bool clt_fault = (sensors.fault_bits & kFaultBitClt) != 0u;
@@ -394,7 +394,7 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
             static_cast<int16_t>(fuel_get_stft_pct_x10() +
                                  fuel_get_ltft_at(snap.rpm_x10, map_bar_x100)),
             -500, 500);
-        // AE/DE from map-fusion TPSdot (signed: tip-in >0, tip-out <0).
+        // AE/DE from the estimator's TPSdot (signed: tip-in >0, tip-out <0).
         const int16_t ae_tpsdot = map_get_tpsdot_x10();
         int32_t ae_pw_us = crank_or_ase ? 0
             : calc_ae_pw_from_tpsdot(ae_tpsdot, sensors.clt_degc_x10);
@@ -541,7 +541,7 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
             }
         }
         const int16_t sched_spark_x10 = qc.cranking
-            ? static_cast<int16_t>(crank_spark_deg * 10)
+            ? clamp_advance_x10(static_cast<int32_t>(crank_spark_deg) * 10)
             : ign_running_advance_x10(
                   calc_total_advance_x10(base_advance_x10, corr));
         // Decel / flood: force PW=0 (do not apply min_pw floor).
@@ -557,9 +557,16 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
             quick_crank_pw_us, squirts, fuel_corr.dead_time_us, sensors,
             map_bar_x100, fuel_cut_active, cycle_on_us);
 
-        // Protecção de duty (FOME #215): alimenta com o PW final
-        // comandado; o corte em si entra na mask do próximo tick.
-        fuel_inj_duty_update(cycle_on_us, snap.rpm_x10, 2u);
+        // Protecção de duty (FOME #215). FUEL-4: conta o PW efetivamente injetado,
+        // não o comandado, sob cortes EXTERNOS (rev-limit, boost, lambda, protect) —
+        // aí o PW comandado não sai e acumulá-lo criava "duty fantasma" que prolongava
+        // o corte após o rev-limit (possível stall no retorno a idle). Mas o próprio
+        // duty cut tem de manter o latch: quando ele está ativo continua a alimentar
+        // o PW comandado, senão o duty decaía e o cut oscilava (não travava).
+        const uint32_t duty_on_us =
+            ((::ecu_sched_get_inj_inhibit_mask() != 0u) && !fuel_inj_duty_cut_active())
+                ? 0u : cycle_on_us;
+        fuel_inj_duty_update(duty_on_us, snap.rpm_x10, 2u);
 
         commit(sched_spark_x10, dwell_ticks, inj_pw_ticks,
                inj_alt_pw_ticks(quick_crank_pw_us, squirts, fuel_corr.dead_time_us, sensors, map_bar_x100),
@@ -581,7 +588,7 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
         const uint32_t inj_pw_ticks = inj_finish_pw(
             crank_flow_us, 2u, fuel_corr.dead_time_us, sensors,
             map_bar_x100, fuel_cut_active, cycle_on_us);
-        commit(static_cast<int16_t>(crank_spark_deg * 10),
+        commit(clamp_advance_x10(static_cast<int32_t>(crank_spark_deg) * 10),
                dwell_ticks, inj_pw_ticks,
                inj_alt_pw_ticks(crank_flow_us, 2u, fuel_corr.dead_time_us, sensors, map_bar_x100), 0u,
                snap, sensors);
@@ -590,7 +597,7 @@ const EngineCalcOut& engine_calc_step(const EngineCalcIn& in) noexcept {
         // (3) Spark-only: exit-crank HALF, flood, protect, rev-limit, anomaly path.
         // qc already updated — use crank spark only while still latched cranking.
         const int16_t sched_spark_x10 = qc.cranking
-            ? static_cast<int16_t>(crank_spark_deg * 10)
+            ? clamp_advance_x10(static_cast<int32_t>(crank_spark_deg) * 10)
             : ign_running_advance_x10(
                   get_advance_x10(snap.rpm_x10, map_bar_x100));
         commit(sched_spark_x10, dwell_ticks, 0u, 0u, ::ecu_sched_is_sequential(), snap, sensors);

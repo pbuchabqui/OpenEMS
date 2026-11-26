@@ -1,6 +1,17 @@
 # STM32H562 — Referência de Hardware (OpenEMS)
 
-> **Status:** vigente · validado 2026-11-17 (doc-check + conferência pontual contra o código)
+> **Status:** histórico · parcialmente obsoleto (2026-11-25)
+
+> ⚠️ **Não usar como autoridade para "corrigir" o `src/hal/stm32h562/regs.h`.** Este doc
+> contém offsets/bits errados identificados na análise linha-a-linha de 2026-11-25:
+> - GPDMA CTR1: aqui diz "SINC=bit3"; no IP U5/H5 (CMSIS/AN5593) SINC=bit16 e
+>   DDW[1:0]=bits 4:3. A macro `GPDMA_CTR1_HALFWORD_TO_HALFWORD_INC_DEST` em regs.h
+>   está sob suspeita (HAL-1) — requer teste de padrão conhecido na bancada + RM0481
+>   antes de qualquer alteração.
+> - APB1LENR: offset 0xB4 aqui vs 0x9C real no H5.
+> - Modelo FLASH_CR2/SR2 descrito é o do H7, não do H5.
+> Conferir sempre contra RM0481 (Rev 4) + stm32h562xx.h antes de confiar nestes valores.
+> (Validação original: 2026-11-17, doc-check + conferência pontual contra o código.)
 
 Extrato curado do RM0481 (Rev 4) e CMSIS stm32h562xx.h.
 Contém apenas o que é relevante para o projeto OpenEMS.

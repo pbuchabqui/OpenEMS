@@ -11,11 +11,15 @@ constexpr uint8_t  kSlots        = ems::engine::cfg::kCylinderCount;
 constexpr uint16_t kCycleDeg     = 720u;
 constexpr uint16_t kSlotSpanDeg  = kCycleDeg / kSlots;   // 180° em 4 cilindros
 constexpr uint16_t kDegPerTooth  = 6u;
+constexpr uint8_t  kAllSlotsMask = static_cast<uint8_t>((1u << kSlots) - 1u);
+// Uma janela que abre depois de 3 dentes (18°: o gap do 60-2 come 2) do início abriu no meio.
+constexpr uint16_t kPartialOpenDeg = 3u * kDegPerTooth;
 
 // Acumulador da janela activa (uma de cada vez — as janelas não se sobrepõem).
 uint32_t g_acc = 0u;
 uint16_t g_cnt = 0u;
 int8_t   g_active_slot = -1;  // -1 = nenhuma janela aberta
+bool     g_active_partial = false;   // aberta no meio (re-sync): média parcial, descartada
 
 uint16_t g_slot_bar_x1000[kSlots] = {};
 // EMA do desvio ×8 (guardado com 3 bits fraccionários p/ não morrer truncado).
@@ -30,13 +34,13 @@ void close_active_window() noexcept {
     }
     const uint8_t slot = static_cast<uint8_t>(g_active_slot);
     g_active_slot = -1;
-    if (g_cnt == 0u) {
-        return;
+    if (g_cnt == 0u || g_active_partial) {
+        return;   // janela aberta no meio depois de um re-sync: amostras da pior fase, não vale como janela
     }
     g_slot_bar_x1000[slot] = static_cast<uint16_t>(g_acc / g_cnt);
     g_latest_bar_x1000 = g_slot_bar_x1000[slot];
     g_fresh_mask = static_cast<uint8_t>(g_fresh_mask | (1u << slot));
-    if (g_fresh_mask != 0x0Fu) {
+    if (g_fresh_mask != kAllSlotsMask) {
         return;
     }
     // Ciclo completo: média dos 4 e EMA do desvio por slot.
@@ -88,6 +92,7 @@ void map_window_on_tooth(const ems::drv::CkpSnapshot& snap,
             // Fecha a anterior (janelas adjacentes com len=180) e abre esta.
             close_active_window();
             g_active_slot = static_cast<int8_t>(slot);
+            g_active_partial = (off >= kPartialOpenDeg);
             g_acc = 0u;
             g_cnt = 0u;
         }
@@ -130,6 +135,7 @@ void map_window_reset() noexcept {
     g_acc = 0u;
     g_cnt = 0u;
     g_active_slot = -1;
+    g_active_partial = false;
     g_fresh_mask = 0u;
     g_cycles = 0u;
     g_latest_bar_x1000 = 0u;

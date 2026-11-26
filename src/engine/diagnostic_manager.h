@@ -74,6 +74,7 @@ enum class DiagnosticCode : uint16_t {
     VBATT_HIGH = 0x0501,
     ADC_TIMEOUT = 0x0510,
     ADC_RECOVERY_FAILED = 0x0511,
+    ADC_DMA_FAULT = 0x0512,      // R1/SEN-5: erro DMA do ADC (amostras congeladas; rearm recupera), WARNING
     FLASH_WRITE_FAULT = 0x0520,
     CLOCK_FAULT = 0x0540,        // SYSCLK fora do PLL: base de tempo errada, saídas bloqueadas até o reset
     CAN_BUS_OFF = 0x0550,        // FDCAN em bus-off (WBO2/lambda some); recuperação a cada 1 s, só WARNING

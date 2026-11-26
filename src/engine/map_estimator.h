@@ -23,7 +23,7 @@ struct ManifoldModelParams {
     uint16_t engine_pumping_coeff_q8;   // Coeficiente de bombeamento do motor (Q8)
 };
 
-// Atualiza estimativa de MAP com sensor fusion
+// Atualiza a estimativa de MAP
 // Sensor válido: devolve o sensor. sensor_valid=false (MAP fault / open) → model-only: modelo
 // termodinâmico de continuidade (fluxo de admissão - bombeamento), compensado por IAT, a partir
 // da última estimativa; não confiar em fallback.
