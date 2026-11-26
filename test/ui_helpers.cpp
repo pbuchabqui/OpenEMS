@@ -1,5 +1,6 @@
 #include "test/ui_helpers.h"
 #include "app/ui_protocol.h"
+#include "app/ui_protocol_internal.h"
 #include "hal/crc32.h"
 #include <cstring>
 using namespace ems::app;
@@ -7,7 +8,10 @@ using namespace ems::hal;
 
 void ui_feed(const uint8_t* data, uint16_t n) {
     for (uint16_t i = 0u; i < n; ++i) { ems::app::ui_rx_byte(data[i]); }
-    ems::app::ui_process();
+    // COM-3: ui_process tem orçamento por passagem (64 bytes). Bombeia até o ring RX
+    // esvaziar, como o main loop faz ao longo de várias iterações — frames maiores
+    // que o orçamento (p.ex. eixos 0x0B, 92 bytes) ficam completos.
+    while (ems::app::ui_detail::rx_pending()) { ems::app::ui_process(); }
 }
 
 uint16_t ui_drain(uint8_t* out, uint16_t max) {

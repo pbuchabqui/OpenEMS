@@ -632,8 +632,16 @@ void test_diagnostic_manager_all(void) {
 
     section("DiagnosticManager: clear_all_faults");
     DiagnosticManager::clear_all_faults();
-    CHECK_EQ(DiagnosticManager::get_active_fault_count(), 0u, "count=0 after clear_all");
-    CHECK_TRUE(DiagnosticManager::is_system_ready(), "system ready after clear_all");
+    // SEN-12: clear_all preserva CRITICAL (preso até reset); limpa só não-CRITICAL.
+    CHECK_TRUE(DiagnosticManager::is_fault_active(DiagnosticCode::OVERTEMP_CRITICAL),
+               "clear_all preserva CRITICAL");
+    CHECK_FALSE(DiagnosticManager::is_fault_active(DiagnosticCode::VBATT_LOW),
+                "clear_all limpa WARNING");
+    CHECK_FALSE(DiagnosticManager::is_fault_active(DiagnosticCode::CKP_SIGNAL_FAULT),
+                "clear_all limpa ERROR");
+    CHECK_FALSE(DiagnosticManager::is_system_ready(), "system NOT ready: CRITICAL persiste");
+    DiagnosticManager::init();   // reset (única via que limpa CRITICAL) p/ testes seguintes
+    CHECK_TRUE(DiagnosticManager::is_system_ready(), "system ready after init");
 
     section("DiagnosticManager: update_recovery / get_recovery_state");
     DiagnosticManager::init();

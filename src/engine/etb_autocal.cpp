@@ -28,6 +28,11 @@ constexpr uint16_t kPhaseTimeoutMs    = 1500u;
 constexpr uint16_t kReleaseMs         = 200u;
 // Curso mínimo plausível entre batentes (defaults manuais: ~3700 counts).
 constexpr uint16_t kMinSpanCounts     = 800u;
+// SEG-12: o "fechado" tem de estar pelo menos isto ABAIXO do repouso da mola medido
+// no início. Bateria fraca/atrito: o motor não vence a mola e o raw estabiliza no
+// repouso (~5–8%) sem chegar ao batente fechado — aprender isso como 0% faz o PID
+// lutar contra a mola ao ralenti. 50 counts distingue "não moveu" de curso real.
+constexpr uint16_t kMinClosedTravelCounts = 50u;
 // Só regrava o registro NVM se algum limite mudou mais que isto (wear).
 constexpr uint16_t kPersistDeltaCounts = 12u;
 
@@ -39,6 +44,8 @@ EtbAutocalFail  g_fail  = EtbAutocalFail::None;
 // girando. 3 bordas novas = virabrequim em movimento (1 ou 2 podem ser ruído).
 constexpr uint32_t kCkpEdgesTurning = 3u;
 uint32_t g_ckp_edges_at_start = 0u;
+// SEG-12: raw do repouso da mola no início da varredura (antes de qualquer PWM).
+uint16_t g_rest_raw1 = 0u;
 
 uint16_t g_phase_ms     = 0u;
 uint16_t g_settle_count = 0u;
@@ -99,6 +106,16 @@ inline uint16_t abs_delta(uint16_t a, uint16_t b) noexcept {
     return (a > b) ? static_cast<uint16_t>(a - b) : static_cast<uint16_t>(b - a);
 }
 
+// B3: valida o registro NVM antes de o aplicar como fallback — min<max, curso
+// plausível e raws dentro do ADC. Um registro que passe a integridade mas com
+// min≥max/span ínfimo não pode ficar com etb_cal_valid=1.
+bool cal_record_plausible(const ems::hal::EtbCalRecord& r) noexcept {
+    return r.tps1_min < r.tps1_max && r.tps2_min < r.tps2_max &&
+           (r.tps1_max - r.tps1_min) >= kMinSpanCounts &&
+           (r.tps2_max - r.tps2_min) >= kMinSpanCounts &&
+           r.tps1_max <= 4095u && r.tps2_max <= 4095u;
+}
+
 void apply_calibration() noexcept {
     apply_limits(g_closed_raw1, g_open_raw1, g_closed_raw2, g_open_raw2);
 
@@ -133,9 +150,15 @@ void etb_autocal_start() noexcept {
     // Fallback imediato: aplica a última auto-cal persistida ANTES de varrer.
     // Se a partida interromper a varredura, a ECU já opera com a cal do
     // power-on anterior em vez dos valores de flash da página 0.
+    // B3: só aplica se o registro for plausível (min<max, curso, range ADC).
     ems::hal::EtbCalRecord last{};
-    if (ems::hal::nvm_load_etb_cal(&last)) {
+    if (ems::hal::nvm_load_etb_cal(&last) && cal_record_plausible(last)) {
         apply_limits(last.tps1_min, last.tps1_max, last.tps2_min, last.tps2_max);
+    }
+    // SEG-12: mede o repouso da mola antes de qualquer PWM (referência p/ o fechado).
+    {
+        uint16_t r1, r2;
+        g_rest_raw1 = sample(r1, r2) ? r1 : 0u;
     }
     g_ckp_edges_at_start = ems::drv::g_diag_isr_count;
     enter_phase(EtbAutocalState::Closing);
@@ -200,6 +223,14 @@ void etb_autocal_tick(uint16_t period_ms, uint32_t rpm_x10) noexcept {
         if ((g_open_raw1 - g_closed_raw1) < kMinSpanCounts ||
             (g_open_raw2 - g_closed_raw2) < kMinSpanCounts) {
             finish_fail(EtbAutocalFail::SpanTooSmall);
+            return;
+        }
+        // SEG-12: o fechado tem de estar abaixo do repouso da mola por uma margem.
+        // Se estabilizou no repouso (motor não venceu a mola), rejeita em vez de
+        // aprender o repouso como 0% (PID lutaria contra a mola ao ralenti).
+        if (g_rest_raw1 != 0u &&
+            static_cast<uint32_t>(g_closed_raw1) + kMinClosedTravelCounts > g_rest_raw1) {
+            finish_fail(EtbAutocalFail::ClosedAtRest);
             return;
         }
         apply_calibration();

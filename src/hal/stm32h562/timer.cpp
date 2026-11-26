@@ -190,12 +190,10 @@ void etb_pwm_init(uint32_t freq_hz) {
     RCC_AHB2ENR1 |= RCC_AHB2ENR1_GPIOEEN;
     gpio_set_af(&GPIOE_MODER, &GPIOE_AFRL, &GPIOE_AFRH, &GPIOE_OSPEEDR, 5u, GPIO_AF4);
 
-    // PSC=0 e ARR preso a 16 bits (frequência pedida muito baixa vira ~3,8 kHz): comportamento
-    // anterior preservado, só a base de clock foi corrigida.
-    const uint32_t psc = 0u;
-    uint32_t arr = kTimClockHz / freq_hz;
-    if (arr > 0xFFFFu) { arr = 0xFFFFu; }
-    if (arr > 0u) { arr -= 1u; }
+    // HAL-5: usa pwm_psc_arr como o ramo RGT6 — PSC=0 fixo + ARR saturado a 16 bits
+    // fazia frequências < ~3815 Hz sair ~3,8 kHz (4×+ errado no motor do throttle).
+    uint32_t psc, arr;
+    pwm_psc_arr(kTimClockHz, freq_hz, psc, arr);
 
     TIM15_CR1 = 0u;
     TIM15_PSC = psc;

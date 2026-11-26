@@ -661,8 +661,13 @@ void ui_process() noexcept {
     }
 
     uint8_t b = 0u;
-    while (rx_pop(b)) {
+    // COM-3: orçamento por passagem — uma rajada de comandos pesados ('A'/'O'/'D'/'K',
+    // até ~96 bytes/pump) não estica o super-loop em ms (o slot de 2 ms de fuel/ign e o
+    // ETB atrasavam pelo mesmo tempo). O resto fica no ring para o pump seguinte (2 ms).
+    uint16_t budget = 64u;
+    while (budget > 0u && rx_pop(b)) {
         parse_byte(b);
+        --budget;
     }
 }
 

@@ -116,6 +116,14 @@ bool tx_push(uint8_t byte) noexcept {
 }
 
 void tx_push_bytes(const uint8_t* ptr, uint16_t len) noexcept {
+    // COM-2: resposta legacy atómica — só envia se couber INTEIRA no ring TX. Uma
+    // resposta parcial truncava o framing (sem length/CRC no legacy) e dessincronizava
+    // o host, que podia então enviar comandos absorvidos como dados de calibração ('w').
+    // Sem espaço, descarta a resposta inteira → timeout limpo do host. O envelope TS
+    // já faz este check (ui_protocol_envelope.cpp); aqui alinha o caminho legacy.
+    if (tx_free() < len) {
+        return;
+    }
     for (uint16_t i = 0u; i < len; ++i) {
         if (!tx_push(ptr[i])) {
             return;
@@ -135,6 +143,12 @@ bool rx_pop(uint8_t& byte) noexcept {
     }
     exit_critical();
     return ok;
+}
+
+// COM-3: bytes RX pendentes no ring. ui_process tem orçamento por passagem; o main
+// loop (e os testes) bombeiam até isto ser false para processar frames > orçamento.
+bool rx_pending() noexcept {
+    return g_rx_head != g_rx_tail;
 }
 
 void write_u32_le(uint8_t* dst, uint32_t v) noexcept {
@@ -637,6 +651,36 @@ bool sanitize_applied_calibration() noexcept {
             if (c < kSparkMinDeg)      { c = kSparkMinDeg; changed = true; }
             else if (c > kSparkMaxDeg) { c = kSparkMaxDeg; changed = true; }
         }
+    }
+    // P2.3 (FUEL-9/NVM-5/6): tetos de plausibilidade nos domínios físicos que faltavam.
+    // Correções multiplicativas ≤ 2× (x256: 512); dead-time ≤ 10 ms (como dwell).
+    for (auto& c : en::clt_corr_x256) { cap(c, 512u); }
+    for (auto& d : en::injector_dead_time_us) { cap(d, 10000u); }
+    // X-tau: X ∈ [0,1] (Q8 ≤ 256), tau ≥ 1 ciclo (evita div0), eixo CLT monotónico.
+    for (auto& x : en::xtau_x_fraction_q8) { cap(x, 256u); }
+    for (auto& t : en::xtau_tau_cycles) { if (t == 0u) { t = 1u; changed = true; } }
+    for (uint8_t i = 1u; i < en::kCorrectionTableSize; ++i) {
+        if (en::xtau_clt_axis_x10[i] < en::xtau_clt_axis_x10[i - 1u]) {
+            en::xtau_clt_axis_x10[i] = en::xtau_clt_axis_x10[i - 1u];
+            changed = true;
+        }
+    }
+    // VE por célula: piso 5% — 0 = sem combustível (lean/stall). Sem teto: a VE default
+    // chega a 254% em carga alta (uint8, máx 255 é o limite natural); um teto de 200
+    // cortava o tune legítimo. (P2.3)
+    for (auto& row : en::ve_table) {
+        for (auto& v : row) {
+            if (v < 5u) { v = 5u; changed = true; }
+        }
+    }
+    // Plausibilidade APP/ETB e limp-home: deltas e teto de abertura ≤ 100%.
+    cap(en::app_max_delta_pct_x10, 1000u);
+    cap(en::etb_max_delta_pct_x10, 1000u);
+    cap(en::etb_max_open_pct_x10_limp, 1000u);
+    // Shift de entrada DFCO ±1000 rpm (s16 cru aceitava ±3276,7 → corte ao ralenti).
+    for (auto& d : en::decel_entry_delta_rpm_x10) {
+        if (d > 1000)       { d = 1000;  changed = true; }
+        else if (d < -1000) { d = -1000; changed = true; }
     }
     return changed;
 }

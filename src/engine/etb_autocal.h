@@ -36,6 +36,7 @@ enum class EtbAutocalFail : uint8_t {
     Timeout,         // batente não estabilizou dentro do tempo de fase
     SpanTooSmall,    // curso raw < mínimo plausível (TPS1 ou TPS2)
     Inverted,        // raw aberto <= raw fechado (sensor invertido/curso nulo)
+    ClosedAtRest,    // SEG-12: "fechado" aprendido no repouso da mola (motor não venceu a mola)
 };
 
 /** Arma a auto-cal (chamar 1× no boot, após etb_control_init com sucesso). */

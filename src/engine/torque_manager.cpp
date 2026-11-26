@@ -737,8 +737,16 @@ TorqueOutput torque_manager_update(
         g_prev_app_idle = app_idle;
 
         if (g_dashpot_x10 > 0 && allow_idle_air) {
-            const uint16_t floor = static_cast<uint16_t>(
+            uint16_t floor = static_cast<uint16_t>(
                 g_dashpot_x10 > 1000 ? 1000 : g_dashpot_x10);
+            // SEG-11: o floor do dashpot não pode exceder o clamp de limp ativo.
+            // Em falha de APP o dashpot semeava até 35% (cap) > limp 25%, violando o
+            // limite de segurança durante a janela de decay (~200–400 ms).
+            if ((out.limp_reason & (TORQUE_LIMP_MAP_CLT | TORQUE_LIMP_APP_FAULT)) != 0u) {
+                if (floor > etb_max_open_pct_x10_limp) {
+                    floor = etb_max_open_pct_x10_limp;
+                }
+            }
             if (target_x10 < floor) {
                 target_x10 = floor;
             }

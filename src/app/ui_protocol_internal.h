@@ -140,6 +140,7 @@ uint8_t normalize_page_id(uint8_t page) noexcept;
 bool tx_push(uint8_t byte) noexcept;
 void tx_push_bytes(const uint8_t* ptr, uint16_t len) noexcept;
 bool rx_pop(uint8_t& byte) noexcept;
+bool rx_pending() noexcept;   // COM-3: há bytes RX no ring (bombear até esvaziar)
 void write_u32_le(uint8_t* dst, uint32_t v) noexcept;
 void update_realtime_page() noexcept;
 void reset_parser() noexcept;

@@ -112,7 +112,11 @@ void knock_save_to_nvm() noexcept {
 }
 
 void knock_set_event_threshold(uint8_t threshold) noexcept {
-    g.event_threshold = (threshold == 0u) ? 1u : threshold;   // 0 contaria toda janela como knock (SPK-3)
+    if (threshold == 0u) { threshold = 1u; }   // 0 contaria toda janela como knock (SPK-3)
+    // SPK: uma janela de 180° tem ~6–12 amostras; threshold acima disso nunca dispararia
+    // (255 desligava a deteção em silêncio). Limita a um máximo são.
+    if (threshold > 16u) { threshold = 16u; }
+    g.event_threshold = threshold;
 }
 
 void knock_set_adc_threshold(uint16_t threshold) noexcept {

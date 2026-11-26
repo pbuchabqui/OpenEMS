@@ -252,6 +252,13 @@ void datalog_set_enabled(bool enabled) noexcept {
     if (!enabled && g_enabled && g_fill_n > 0u && g_state == DatalogState::ACTIVE) {
         finalize_fill();   // grava o bloco parcial: o que foi amostrado até aqui não se perde
     }
+    // COM-5: re-ligar ('L') após FAULT recupera — relança a busca do fim do log.
+    // Antes FAULT era permanente até reboot: 3 erros transitórios do SD (pico de latência,
+    // mau contacto) matavam o resto do log da sessão, precisamente os dados pós-fault.
+    if (enabled && g_state == DatalogState::FAULT) {
+        g_retries = 0u;
+        search_start();
+    }
     g_enabled = enabled;
 }
 

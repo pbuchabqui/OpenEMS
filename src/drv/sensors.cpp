@@ -348,11 +348,17 @@ inline void apply_fault(SensorId id, uint16_t raw) noexcept {
 
     const uint8_t bit = sensor_bit(id);
     if (bit >= 8u) { return; }
-    // FIX-6 (BUG-10): fault_bits atualizado no staging buffer (escrito pela ISR)
-    if (f.active) {
-        g_data_staging.fault_bits = static_cast<uint8_t>(g_data_staging.fault_bits |  (1u << bit));
-    } else {
-        g_data_staging.fault_bits = static_cast<uint8_t>(g_data_staging.fault_bits & ~(1u << bit));
+    // FIX-6 (BUG-10): fault_bits atualizado no staging buffer (escrito pela ISR).
+    // SEN-7: RMW sob secção crítica curta — apply_fault corre na ISR (MAP/TPS) e no
+    // main (CLT/IAT/FUEL/OIL); sem proteção, uma ISR entre o read e o write do main
+    // perdia o bit (commit da ISR publicava CLT=90 °C sem o bit de falha).
+    {
+        ems::hal::CriticalSectionGuard guard;
+        if (f.active) {
+            g_data_staging.fault_bits = static_cast<uint8_t>(g_data_staging.fault_bits |  (1u << bit));
+        } else {
+            g_data_staging.fault_bits = static_cast<uint8_t>(g_data_staging.fault_bits & ~(1u << bit));
+        }
     }
 }
 
@@ -387,11 +393,20 @@ static ems::drv::PressureCal g_fuel_cal = {0u, 0u, 4095u, 2500u};
 static ems::drv::PressureCal g_oil_cal  = {0u, 0u, 4095u, 2500u};
 
 inline uint16_t pressure_raw_to_bar_x1000(uint16_t raw, const ems::drv::PressureCal& c) noexcept {
-    const int32_t num = (static_cast<int32_t>(raw) - static_cast<int32_t>(c.raw_a)) *
+    // SEN-8: satura o raw à faixa calibrada e o resultado a um teto são. Antes
+    // extrapolava sem clamp e o cast uint16 dava a volta com cal estreita (raw_b
+    // pequeno) → pressão arbitrária na compensação ΔP e na proteção de óleo.
+    int32_t r = static_cast<int32_t>(raw);
+    if (r < static_cast<int32_t>(c.raw_a)) { r = static_cast<int32_t>(c.raw_a); }
+    if (r > static_cast<int32_t>(c.raw_b)) { r = static_cast<int32_t>(c.raw_b); }
+    const int32_t span_raw = static_cast<int32_t>(c.raw_b) - static_cast<int32_t>(c.raw_a);
+    if (span_raw <= 0) { return c.bar_a_x1000; }
+    const int32_t num = (r - static_cast<int32_t>(c.raw_a)) *
                         (static_cast<int32_t>(c.bar_b_x1000) - static_cast<int32_t>(c.bar_a_x1000));
-    const int32_t bar = static_cast<int32_t>(c.bar_a_x1000) +
-                        num / (static_cast<int32_t>(c.raw_b) - static_cast<int32_t>(c.raw_a));
-    return static_cast<uint16_t>(bar < 0 ? 0 : bar);
+    int32_t bar = static_cast<int32_t>(c.bar_a_x1000) + num / span_raw;
+    if (bar < 0)     { bar = 0; }
+    if (bar > 20000) { bar = 20000; }   // teto são: 20 bar
+    return static_cast<uint16_t>(bar);
 }
 
 // MAP: ADC 12-bit 0–3.3 V (raw 4095) → 0..3.00 bar (×1000).

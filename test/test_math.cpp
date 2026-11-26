@@ -554,4 +554,28 @@ void test_math_misfire_window_wrap(void) {
     ecu_sched_test_reset();
 }
 
+void test_math_crc32_table(void) {
+    section("CRC-32 (COM-4): table-driven bit-exata com a variante bitwise");
+    // Vetor conhecido: CRC-32/ISO-HDLC de "123456789" = 0xCBF43926.
+    const uint8_t vec[] = {'1','2','3','4','5','6','7','8','9'};
+    CHECK_EQ(ems::hal::crc32_calc(vec, 9u), 0xCBF43926u, "check value \"123456789\"");
+    auto bitwise = [](const uint8_t* d, uint32_t n) {
+        uint32_t crc = 0xFFFFFFFFu;
+        for (uint32_t i = 0u; i < n; ++i) {
+            crc ^= d[i];
+            for (uint8_t k = 0u; k < 8u; ++k) {
+                const uint32_t mask = static_cast<uint32_t>(-(static_cast<int32_t>(crc & 1u)));
+                crc = (crc >> 1u) ^ (0xEDB88320u & mask);
+            }
+        }
+        return ~crc;
+    };
+    uint8_t buf[300];
+    for (uint32_t i = 0u; i < sizeof(buf); ++i) { buf[i] = static_cast<uint8_t>(i * 37u + 11u); }
+    const uint32_t lens[] = {0u, 1u, 7u, 64u, 86u, 208u, 294u, 300u};
+    for (uint32_t n : lens) {
+        CHECK_EQ(ems::hal::crc32_calc(buf, n), bitwise(buf, n), "table == bitwise (vários comprimentos)");
+    }
+}
+
 

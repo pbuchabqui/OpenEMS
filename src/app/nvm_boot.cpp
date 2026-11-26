@@ -148,11 +148,15 @@ void load_corr_calibration_from_nvm() noexcept {
         std::memcpy(ems::engine::clt_corr_axis_x10,          p +   0, 16u);
         std::memcpy(ems::engine::clt_corr_x256,              p +  16, 16u);
     }
-    if (axis_i16_is_increasing(p + 32, kN)) {
-        std::memcpy(ems::engine::iat_corr_axis_x10,          p +  32, 16u);
+    // FUEL-10: par eixo+valores atómico — antes o eixo era aplicado mesmo quando os
+    // valores eram rejeitados (zero/legacy), deixando os valores default a indexar
+    // temperaturas diferentes. Agora aplica ambos ou nenhum (como os blocos vizinhos).
+    {
         uint16_t iat_loaded[ems::engine::kCorrectionTableSize] = {};
         std::memcpy(iat_loaded, p + 48, 16u);
-        if (u16_values_are_nonzero(p + 48, kN) && !iat_corr_is_legacy_density_shape(iat_loaded)) {
+        if (axis_i16_is_increasing(p + 32, kN) &&
+            u16_values_are_nonzero(p + 48, kN) && !iat_corr_is_legacy_density_shape(iat_loaded)) {
+            std::memcpy(ems::engine::iat_corr_axis_x10, p + 32, 16u);
             std::memcpy(ems::engine::iat_corr_x256, iat_loaded, 16u);
         }
     }

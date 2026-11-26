@@ -268,6 +268,19 @@ QuickCrankOutput quick_crank_update(uint32_t now_ms,
         g_prime_activity_ms = now_ms;
     }
     if (rpm_x10 == 0u && (now_ms - g_prime_activity_ms) >= kPrimeIdleResetMs) {
+        // SPK-9: sob secção crítica — o ISR pode estar a publicar g_prime_pending.
+        ems::hal::CriticalSectionGuard guard;
+        g_prime_tooth_count = 0u;
+        g_prime_done = false;
+        g_prime_pending = false;
+        g_prime_pw_us = 0u;
+    }
+
+    // SPK-9: rearma na borda de descida do cranking (motor parou após o arranque).
+    // Rearranque rápido (< kPrimeIdleResetMs) tinha g_prime_done preso e ficava sem
+    // prime na segunda tentativa; a borda de cranking rearma de imediato.
+    if (g_prev_cranking && !cranking) {
+        ems::hal::CriticalSectionGuard guard;
         g_prime_tooth_count = 0u;
         g_prime_done = false;
         g_prime_pending = false;

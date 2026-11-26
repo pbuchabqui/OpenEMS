@@ -26,6 +26,7 @@ void can0_init() noexcept;
 bool can0_tx(const CanFrame& frame) noexcept;
 bool can0_rx_pop(CanFrame& out) noexcept;
 uint32_t can0_get_init_faults() noexcept;
+uint32_t can0_get_rx_lost() noexcept;   // HAL-3: frames perdidos por overrun do RX FIFO0
 
 // Bus-off: em bus-off o hardware põe CCCR.INIT e o controlador fica mudo (TX recusa, RX morre) até o
 // software sair de INIT. bus_off() lê PSR.BO; recover() inicia a sequência (limpa INIT; o próprio

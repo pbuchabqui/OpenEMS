@@ -345,6 +345,7 @@ test_engine_calc_mspark_dwell_follows_normal();
     test_math_misfire_threshold();
     test_math_misfire_fuel_cut_inhibit();
     test_math_misfire_window_wrap();
+    test_math_crc32_table();
 
     // ── CKP FASE 2 (snap fields, prime, phase_A, tooth_index) ─────────────
     printf("\n=== CKP (fase 3) ===");

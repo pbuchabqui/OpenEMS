@@ -22,9 +22,11 @@
 
 // ── Clock USART para cálculo BRR ─────────────────────────────────────────────
 // system_init() põe USART1 em PCLK2 quando o PLL assume o SYSCLK (APB2 = 125 MHz).
-// Sem PLL o SYSCLK fica em HSI16, USART1 continua em HSI16 (CCIPR1 do startup).
+// HAL-2: sem PLL o SYSCLK fica no HSI — o H5 tem HSI64 (não "HSI16"), com HSIDIV de
+// reset (/2) → SYSCLK 32 MHz, APB2 /1 → PCLK2 32 MHz. O valor 16 MHz anterior dava
+// BRR metade → baud real 2× o pedido, UART ilegível exatamente no modo degradado.
 static constexpr uint32_t kUartClockPllHz = 125000000u;
-static constexpr uint32_t kUartClockHsiHz = 16000000u;
+static constexpr uint32_t kUartClockHsiHz = 32000000u;
 
 // ── Buffer RX circular ───────────────────────────────────────────────────────
 static constexpr uint8_t  kRxBufSize = 128u;

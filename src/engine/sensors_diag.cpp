@@ -63,6 +63,44 @@ void sensors_diag_poll() noexcept {
         DiagnosticManager::clear_fault(DiagnosticCode::TPS_SENSOR_RANGE);
     }
 
+    // SEN-10: CLT/IAT/pressões atuavam via fault_bits (limp/corte) mas não deixavam DTC —
+    // falha intermitente invisível para o técnico. Reporta a partir dos fault_bits commitados.
+    const auto clt_faulted = (d.fault_bits >> static_cast<uint8_t>(ems::drv::SensorId::CLT)) & 1u;
+    if (clt_faulted != 0u) {
+        DiagnosticManager::report_fault(DiagnosticCode::CLT_SENSOR_RANGE, FaultSeverity::WARNING,
+                                        ems::hal::adc_secondary_read(ems::hal::AdcSecondaryChannel::CLT), 0u);
+    } else {
+        DiagnosticManager::clear_fault(DiagnosticCode::CLT_SENSOR_RANGE);
+    }
+    const auto iat_faulted = (d.fault_bits >> static_cast<uint8_t>(ems::drv::SensorId::IAT)) & 1u;
+    if (iat_faulted != 0u) {
+        DiagnosticManager::report_fault(DiagnosticCode::IAT_SENSOR_RANGE, FaultSeverity::WARNING,
+                                        ems::hal::adc_secondary_read(ems::hal::AdcSecondaryChannel::IAT), 0u);
+    } else {
+        DiagnosticManager::clear_fault(DiagnosticCode::IAT_SENSOR_RANGE);
+    }
+    // Pressões: raw abaixo da faixa (50) = LOW, acima (4050) = HIGH.
+    const auto fuel_faulted = (d.fault_bits >> static_cast<uint8_t>(ems::drv::SensorId::FUEL_PRESS)) & 1u;
+    if (fuel_faulted != 0u) {
+        const uint16_t raw = ems::hal::adc_secondary_read(ems::hal::AdcSecondaryChannel::FUEL_PRESS);
+        DiagnosticManager::report_fault(
+            (raw < 50u) ? DiagnosticCode::FUEL_PRESS_LOW : DiagnosticCode::FUEL_PRESS_HIGH,
+            FaultSeverity::WARNING, raw, 0u);
+    } else {
+        DiagnosticManager::clear_fault(DiagnosticCode::FUEL_PRESS_LOW);
+        DiagnosticManager::clear_fault(DiagnosticCode::FUEL_PRESS_HIGH);
+    }
+    const auto oil_faulted = (d.fault_bits >> static_cast<uint8_t>(ems::drv::SensorId::OIL_PRESS)) & 1u;
+    if (oil_faulted != 0u) {
+        const uint16_t raw = ems::hal::adc_secondary_read(ems::hal::AdcSecondaryChannel::OIL_PRESS);
+        DiagnosticManager::report_fault(
+            (raw < 50u) ? DiagnosticCode::OIL_PRESS_LOW : DiagnosticCode::OIL_PRESS_HIGH,
+            FaultSeverity::WARNING, raw, 0u);
+    } else {
+        DiagnosticManager::clear_fault(DiagnosticCode::OIL_PRESS_LOW);
+        DiagnosticManager::clear_fault(DiagnosticCode::OIL_PRESS_HIGH);
+    }
+
     // Plausibilidade MAP×TPS×RPM sobre o snapshot commitado e o RPM atual do decoder.
     const uint32_t rpm_x10 = ems::drv::ckp_snapshot().rpm_x10;
     if (!DiagnosticManager::check_sensor_plausibility(d.map_bar_x1000, d.tps_pct_x10, rpm_x10)) {

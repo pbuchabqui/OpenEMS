@@ -634,6 +634,20 @@ bool nvm_flush_adaptive_maps() noexcept {
             return fail();
         }
         FLASH_NSCR &= ~FLASH_CR_PG;
+        // NVM-4: readback do setor gravado vs shadow. O write buffer pode não comitar
+        // sem setar nenhum erro — sem readback a falha era silenciosa (o burn de
+        // calibração já faz memcmp; o flush adaptativo não). Lê antes de lock.
+        const uint32_t* dst = reinterpret_cast<const uint32_t*>(kBank2Base);
+        const uint32_t* src = reinterpret_cast<const uint32_t*>(sector_buf);
+        const uint32_t nwords = sizeof(sector_buf) / sizeof(uint32_t);
+        bool match = true;
+        for (uint32_t i = 0u; i < nwords; ++i) {
+            if (dst[i] != src[i]) { match = false; break; }
+        }
+        if (!match) {
+            state = FlushState::Idle;
+            return fail();   // remarca dirty → retry no próximo ciclo
+        }
         flash_lock_bank2();
         state = FlushState::Idle;
         g_sector0_flush_active = false;

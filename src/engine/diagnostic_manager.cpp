@@ -303,9 +303,13 @@ bool DiagnosticManager::check_sensor_plausibility(uint16_t map_bar_x1000,
         }
     }
 
-    // High RPM with very low MAP is implausible (unless decelerating)
-    if (rpm_x10 > kPlausHighRpmX10 && map_bar_x1000 < kPlausHighRpmMapMinBarX1000) {
-        // Very unlikely under normal operation
+    // High RPM with very low MAP is implausible (unless decelerating).
+    // SEN-9: exclui desaceleração/engine-brake (borboleta fechada = TPS baixo) e exige
+    // motor a marchar. O comentário admitia a exceção mas o código não a implementava —
+    // engine-brake a >6000 rpm com MAP 20–30 kPa é normal e gerava falso MAP_TPS_CORRELATION.
+    if (engine_running && rpm_x10 > kPlausHighRpmX10 &&
+        map_bar_x1000 < kPlausHighRpmMapMinBarX1000 &&
+        tps_pct_x10 >= kPlausClosedTpsMaxPctX10) {
         return false;
     }
 
@@ -317,8 +321,12 @@ void DiagnosticManager::clear_all_faults() noexcept {
     // Clear only non-permanent faults
     uint8_t write_idx = 0;
     for (uint8_t i = 0; i < g_event_count; ++i) {
-        // Keep permanent faults
-        if (g_recovery_states[i] == RecoveryState::PERMANENT) {
+        // Keep permanent faults. SEN-12: também CRITICAL — a política "CRITICAL preso
+        // até reset" (clear_fault_if_not_critical) não pode ser contornada pela ferramenta
+        // de diagnóstico: ADC_RECOVERY_FAILED (CRITICAL, recovery IDLE) era limpo com o
+        // hardware ainda falhado → is_system_ready() true transitivamente.
+        if (g_recovery_states[i] == RecoveryState::PERMANENT ||
+            g_events[i].severity == FaultSeverity::CRITICAL) {
             if (write_idx != i) {
                 g_events[write_idx] = g_events[i];
                 g_recovery_states[write_idx] = g_recovery_states[i];

@@ -61,6 +61,7 @@ namespace ems::hal {
 // ── RX FIFO circular (software) ──────────────────────────────────────────────
 // Poll-based: can0_rx_pop() é chamado do loop principal (não IRQ-driven)
 static uint32_t g_can_init_faults = 0u;
+static uint32_t g_can_rx_lost = 0u;   // HAL-3: frames perdidos por overrun do RX FIFO0
 
 // ── Inicialização ─────────────────────────────────────────────────────────────
 
@@ -120,6 +121,14 @@ void can0_init() noexcept {
     FDCAN1_TXBC = 0u;           // TFQM = 0: TX em modo FIFO
 
     // ── 6. Sair do modo de inicialização ─────────────────────────────────
+    // HAL-4: o NBTP acima assume PLL1Q=62,5 MHz. Sem PLL, FDCANSEL fica no reset (HSE
+    // 8 MHz) → bitrate real ~64 kbps, error frames no barramento e WBO2 nunca descodificado,
+    // com o init a reportar sucesso. Valida o kernel clock antes de sair de INIT; errado →
+    // conta fault e permanece em INIT (CAN inativo, seguro) em vez de transmitir à velocidade errada.
+    if ((RCC_CCIPR5 & RCC_CCIPR5_FDCANSEL_MSK) != RCC_CCIPR5_FDCANSEL_PLL1Q) {
+        ++g_can_init_faults;
+        return;
+    }
     FDCAN1_CCCR &= ~FDCAN_CCCR_CCE;
     FDCAN1_CCCR &= ~FDCAN_CCCR_INIT;
     // Aguardar sincronização no barramento
@@ -134,6 +143,10 @@ void can0_init() noexcept {
 
 uint32_t can0_get_init_faults() noexcept {
     return g_can_init_faults;
+}
+
+uint32_t can0_get_rx_lost() noexcept {
+    return g_can_rx_lost;
 }
 
 static uint32_t g_can_recoveries = 0u;
@@ -211,6 +224,12 @@ bool can0_tx(const CanFrame& frame) noexcept {
 bool can0_rx_pop(CanFrame& out) noexcept {
     // 1. Verificar se há mensagem no RX FIFO0
     const uint32_t fqs = FDCAN1_RXF0S;
+    // HAL-3: RF0L (bit 4) = mensagem perdida por FIFO cheio (loop bloqueado >~750 µs,
+    // p.ex. erase/program de flash). Antes invisível — frames WBO2 perdidos sem diagnóstico.
+    if ((fqs & (1u << 4)) != 0u) {
+        ++g_can_rx_lost;
+        FDCAN1_RXF0S = (1u << 4);   // rc_w1: limpa RF0L
+    }
     if ((fqs & 0xFu) == 0u) {   // F0FL, bits 3:0
         return false;  // nenhum elemento disponível
     }
