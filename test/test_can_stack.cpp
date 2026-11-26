@@ -225,6 +225,32 @@ void test_can_stack_wbo2_api(void) {
     can_stack_init(0x180u);
 }
 
+void test_can_stack_rx_overrun_dtc(void) {
+    section("can_stack: perda de frames no RX FIFO0 levanta CAN_RX_OVERRUN e limpa apos 2 s");
+    using ems::engine::DiagnosticManager;
+    using DC = ems::engine::DiagnosticCode;
+    DiagnosticManager::init();
+    can0_test_reset();
+    can_stack_init(0x180u);
+    const ems::drv::SensorData s{};
+    auto tick = [&](uint32_t t) { can_stack_process(t, ckp_at(800u), s, 10, 50u, 0, 0u, 0u, 0u); };
+
+    tick(1000u);
+    CHECK_FALSE(DiagnosticManager::is_fault_active(DC::CAN_RX_OVERRUN), "sem perda: sem DTC");
+    can0_test_add_rx_lost(1u);
+    tick(1020u);
+    CHECK_TRUE(DiagnosticManager::is_fault_active(DC::CAN_RX_OVERRUN), "perda levanta CAN_RX_OVERRUN");
+    tick(2500u);
+    CHECK_TRUE(DiagnosticManager::is_fault_active(DC::CAN_RX_OVERRUN), "ainda ativo antes de 2 s");
+    can0_test_add_rx_lost(2u);   // nova perda renova a janela
+    tick(3000u);
+    tick(4500u);
+    CHECK_TRUE(DiagnosticManager::is_fault_active(DC::CAN_RX_OVERRUN), "nova perda renova o prazo");
+    tick(5100u);
+    CHECK_FALSE(DiagnosticManager::is_fault_active(DC::CAN_RX_OVERRUN), "2 s sem perda: DTC limpo");
+    can0_test_reset();
+}
+
 void test_can_stack_bus_off_recovery(void) {
     section("can_stack: bus-off é recuperado (INIT limpo) com espaçamento de 1 s e DTC CAN_BUS_OFF");
     using ems::engine::DiagnosticManager;

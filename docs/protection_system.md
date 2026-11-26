@@ -30,6 +30,7 @@ Tabela de 16 eventos em RAM, com código, severidade, contador de ocorrências, 
 - `clear_fault_if_not_critical` remove a falha só se ela não estiver em CRITICAL; é o que limpa estados transitórios sem soltar um CRITICAL.
 - `ADC_RECOVERY_FAILED` em CRITICAL não é limpo por ninguém: o corte fica até o reset. O estado transitório "em recuperação" é reportado como WARNING e é limpo quando a recuperação dá certo. Decidido em 2026-10-22 que é intencional: o ADC esgotou as tentativas de recuperação e sem leitura confiável de MAP/TPS o motor não deve voltar sozinho; só reiniciar a ECU reabilita.
 - `CAN_BUS_OFF` (0x0550, WARNING): `can_stack_process` lê `PSR.BO` do FDCAN; em bus-off o controlador fica em INIT (TX recusa, RX morre) e `can0_recover()` sai de INIT, no máximo uma tentativa por segundo (a primeira após o boot é imediata). O DTC some quando `PSR.BO` cai. Sem o WBO2 o closed-loop congela por conta própria (`o2_valid`); isto só devolve o barramento e nunca corta o motor.
+- `CAN_RX_OVERRUN` (0x0551, WARNING): `can_stack_process` compara `can0_get_rx_lost()` (RF0L em `FDCAN_IR`, contado em `can0_rx_pop`) com a leitura anterior; qualquer perda levanta o DTC (valor = contagem acumulada, saturada em 65535) e ele some após 2 s sem nova perda. Indica que o loop principal ficou bloqueado mais que ~750 µs (p.ex. erase/program de flash) com tráfego CAN; só diagnóstico, nunca corta o motor. Confirmar na bancada que o RF0L realmente conta.
 
 ## Diagnóstico de sensores (`src/engine/sensors_diag.{h,cpp}`)
 

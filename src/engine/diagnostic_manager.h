@@ -78,6 +78,7 @@ enum class DiagnosticCode : uint16_t {
     FLASH_WRITE_FAULT = 0x0520,
     CLOCK_FAULT = 0x0540,        // SYSCLK fora do PLL: base de tempo errada, saídas bloqueadas até o reset
     CAN_BUS_OFF = 0x0550,        // FDCAN em bus-off (WBO2/lambda some); recuperação a cada 1 s, só WARNING
+    CAN_RX_OVERRUN = 0x0551,     // FDCAN perdeu frames (RX FIFO0 cheio, RF0L; loop bloqueado, ex. flash); WARNING, limpa após 2 s sem perda
     DATALOG_FAULT = 0x0530,      // cartão SD: gravação falhou 3 vezes (só WARNING; o log nunca corta o motor)
 
     // Electronic throttle (P06xx)

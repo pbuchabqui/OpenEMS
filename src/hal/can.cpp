@@ -296,11 +296,14 @@ bool     g_tx_busy = false;
 bool     g_tx_model_busy = false;     // false: aceita sempre (comportamento antigo dos testes)
 bool     g_bus_off = false;
 uint32_t g_recoveries = 0u;
+uint32_t g_rx_lost = 0u;
 CanFrame g_rx_q[16];
 uint8_t  g_rx_head = 0u, g_rx_n = 0u;
 }  // namespace
 void can0_init() noexcept {}
 uint32_t can0_get_init_faults() noexcept { return 0u; }
+uint32_t can0_get_rx_lost() noexcept { return g_rx_lost; }
+void can0_test_add_rx_lost(uint32_t n) noexcept { g_rx_lost += n; }
 bool can0_bus_off() noexcept { return g_bus_off; }
 bool can0_recover() noexcept {
     if (!g_bus_off) { return false; }
@@ -324,7 +327,7 @@ bool can0_rx_pop(CanFrame& out) noexcept {
     --g_rx_n;
     return true;
 }
-void can0_test_reset() noexcept { g_bus_off = false; g_recoveries = 0u; g_tx_log_n = 0u; g_tx_busy = false; g_tx_model_busy = false; g_rx_head = g_rx_n = 0u; }
+void can0_test_reset() noexcept { g_rx_lost = 0u; g_bus_off = false; g_recoveries = 0u; g_tx_log_n = 0u; g_tx_busy = false; g_tx_model_busy = false; g_rx_head = g_rx_n = 0u; }
 void can0_test_model_single_tx_buffer(bool on) noexcept { g_tx_model_busy = on; }
 void can0_test_tx_complete() noexcept { g_tx_busy = false; }
 uint16_t can0_test_tx_count() noexcept { return g_tx_log_n; }

@@ -44,6 +44,7 @@ void can0_test_tx_complete() noexcept;
 uint16_t can0_test_tx_count() noexcept;
 const CanFrame& can0_test_tx_at(uint16_t i) noexcept;
 void can0_test_push_rx(const CanFrame& f) noexcept;
+void can0_test_add_rx_lost(uint32_t n) noexcept;  // modela RF0L: soma frames perdidos
 void can0_test_set_bus_off(bool on) noexcept;   // modela PSR.BO + INIT; TX recusa enquanto em bus-off
 #endif
 

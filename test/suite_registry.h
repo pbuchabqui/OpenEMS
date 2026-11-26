@@ -127,6 +127,7 @@ void test_nvm_boot_pedal_map_invariants(void);
 void test_nvm_boot_boost_target_clamp(void);
 void test_can_stack_wbo2_api(void);
 void test_can_stack_bus_off_recovery(void);
+void test_can_stack_rx_overrun_dtc(void);
 void test_ign_get_advance(void);
 void test_ign_dwell_vbatt_rpm(void);
 void test_ign_idle_spark_correction(void);

@@ -74,6 +74,28 @@ void supervise_bus_off(uint32_t now_ms) noexcept {
     }
 }
 
+// RX FIFO0 overrun (RF0L): o contador do HAL cresceu desde a ultima checagem -> CAN_RX_OVERRUN
+// (WARNING). Limpa depois de kRxLostQuietMs sem novas perdas. So diagnostico: nao corta nada.
+constexpr uint32_t kRxLostQuietMs = 2000u;
+static uint32_t g_rx_lost_seen = 0u;
+static bool     g_rx_lost_active = false;
+static uint32_t g_rx_lost_last_ms = 0u;
+
+void supervise_rx_lost(uint32_t now_ms) noexcept {
+    namespace en = ems::engine;
+    const uint32_t lost = ems::hal::can0_get_rx_lost();
+    if (lost != g_rx_lost_seen) {
+        g_rx_lost_seen = lost;
+        g_rx_lost_last_ms = now_ms;
+        g_rx_lost_active = true;
+        en::DiagnosticManager::report_fault(en::DiagnosticCode::CAN_RX_OVERRUN, en::FaultSeverity::WARNING,
+                                            static_cast<uint16_t>(lost > 0xFFFFu ? 0xFFFFu : lost));
+    } else if (g_rx_lost_active && elapsed(now_ms, g_rx_lost_last_ms, kRxLostQuietMs)) {
+        g_rx_lost_active = false;
+        en::DiagnosticManager::clear_fault(en::DiagnosticCode::CAN_RX_OVERRUN);
+    }
+}
+
 // Retorna true se WBO2 nunca recebeu frame ou se o último frame foi há > 500 ms
 static constexpr uint16_t kWbo2LambdaMinMilli = 400u;    // λ 0,400
 static constexpr uint16_t kWbo2LambdaMaxMilli = 3000u;   // λ 3,000
@@ -229,6 +251,9 @@ void can_stack_init(uint16_t wbo2_rx_id) noexcept {
     g_busoff_active   = false;
     g_busoff_last_try_ms = static_cast<uint32_t>(0u - kBusOffRetryMs);   // 1ª tentativa imediata
     ems::hal::can0_init();
+    g_rx_lost_seen = ems::hal::can0_get_rx_lost();   // so perdas novas contam
+    g_rx_lost_active = false;
+    g_rx_lost_last_ms = 0u;
 }
 
 void can_stack_set_wbo2_rx_id(uint16_t id) noexcept {
@@ -246,6 +271,7 @@ void can_stack_process(uint32_t now_ms,
                        uint16_t status_bits) noexcept {
     supervise_bus_off(now_ms);
     process_rx(now_ms);
+    supervise_rx_lost(now_ms);
 
     // Atualiza flag de falha após processar RX
     g_wbo2_fault = wbo2_timed_out(now_ms);
