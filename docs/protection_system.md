@@ -1,6 +1,6 @@
 # Sistema de proteção
 
-> **Status:** vigente · validado 2026-11-22 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-26 (doc-check + conferência pontual contra o código)
 
 Duas peças: o `limp_gating` decide os cortes de injeção, ignição e ETB; o `DiagnosticManager` guarda as falhas e alimenta o corte por CRITICAL.
 
@@ -10,7 +10,12 @@ Duas peças: o `limp_gating` decide os cortes de injeção, ignição e ETB; o `
 
 - Cada corte tem um bit de motivo; o `ui_protocol.cpp` os publica ao dashboard e ao host.
 - Os cortes por valor (óleo, pressão de trilho, sobretemperatura, lambda, ETB, limp a 3000 rpm, boost, duty do injetor) podem ser desligados em RAM por `limp_gating_set_protect_disable` (bits `kProtectDis*`, perdidos no reset). Rev limit, flood, fatal, stall, watchdogs e perda de sincronismo nunca entram nessa máscara.
-- Os limites de bancada (`boost_cut_map_bar_x100`, `oil_min_after_start_bar_x1000`, `lambda_protect_*`) valem 0 = desligado, para a bancada não disparar corte.
+- Os limites de bancada (`oil_min_after_start_bar_x1000`, `lambda_protect_*`) valem 0 = desligado, para a bancada não disparar corte.
+- O backstop de overboost `boost_cut_map_bar_x100` vale `kBoostCutMapBarX100` = 2,5 bar abs por padrão e não tem caminho de NVM nem de UI. Bancada com MAP estimulado acima disso desliga o corte com `kProtectDisBoost`. O alvo de boost é limitado por célula a `kBoostTargetMaxBarX1000` (3,0 bar) no boot e no apply.
+- Sobretemperatura crítica corta com o motor a girar, inclusive em marcha lenta (`kOvertempProtectRpmX10` = 0); só o cranking fica de fora.
+- Lambda: WBO2 que deixa de ser válido dentro da banda de carga, depois de já ter lido válido, conta como falha e corta; motor sem WBO2 nunca lido não corta.
+- Launch sem embreagem só arma com a velocidade do veículo conhecida (CAN fresco) e ≤ 20 km/h; sem sinal, fica inibido.
+- DTC de misfire: balde com vazamento por cilindro em `misfire_detect.cpp` (+8 por evento confirmado, −1 por janela de potência, DTC em ≥ 40). Falha persistente enche; evento esporádico esvazia.
 - Corte fatal (`fatal_cut`): hoje só o clock. Se o SYSCLK não está no PLL1 (`system_clock_ok()` falso: HSE/PLL não travou, core no HSI), o TIM5 conta ~7,8× mais devagar e dwell/PW sairiam 7,8× mais longos, com o watchdog de dwell contando nos mesmos ticks. O boot não habilita a captura CKP/CMP, reporta `CLOCK_FAULT` em CRITICAL, o `limp_gating` corta injeção e ignição sem passar pelo PROTECT, e o teste de saídas é recusado. Só o reset com o clock de volta reabilita.
 - O problema de ETB trava num latch (`limp_gating_report_etb_problem`) até `limp_gating_clear_etb_problem`. Se a causa persiste, o latch trava de novo.
 

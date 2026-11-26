@@ -977,7 +977,7 @@ static void arm_angle_event(uint8_t ch, uint8_t action, uint32_t t, uint32_t too
     case ECU_ACT_DWELL_START: {   // t = this coil's spark time
         // Less than half the dwell left (first table after sync / mode change).
         const int32_t remain = (int32_t)(t - TIM5_CNT);
-        const uint8_t dw_cyl = (uint8_t)(ch - ECU_IGN_CH_FIRST);
+        const uint8_t dw_cyl = (uint8_t)(channel_pin_idx(ch) - ECU_IGN_CH_FIRST);
         if (remain < (int32_t)(si::g_dwell_ticks / 2U)) {
             // SYNC-1: antes descartava a carga (break) mas a entrada SPARK continuava a
             // ser armada (faísca sem energia) e o INJ_ON era independente → misfire de 1

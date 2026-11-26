@@ -102,7 +102,8 @@ inline constexpr uint32_t kMaxDwellTimeMs = 8u;
 // Backstop ABSOLUTO de overboost (SEG-1): independente do alvo e do atuador WG.
 // 2.5 bar abs fica acima de qualquer alvo são (tabela default ≤ 1.75 bar) e nunca
 // dispara num motor atmosférico/bancada (MAP ≤ ~1.05 bar); bancada com estimulação
-// de MAP acima disto usa o bit PROTECT de boost. 0 desliga (só por tune explícito).
+// de MAP acima disto desliga o corte com kProtectDisBoost (limp_gating_set_protect_disable).
+// A variável boost_cut_map_bar_x100 não tem caminho de NVM nem de UI: o default vale sempre.
 inline constexpr uint16_t kBoostCutMapBarX100 = 250u;
 inline constexpr uint16_t kBoostCutHystBarX100 = 20u;
 // Teto são por célula da tabela de alvo de boost (página 0x09), no boot e no apply.

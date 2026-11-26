@@ -884,7 +884,8 @@ bool sync_table_from_page(uint8_t page) noexcept {
     } else if (page == 0x09u) {
         std::memcpy(ems::engine::boost_target_bar_x1000, g_page9_boost, sizeof(g_page9_boost));
         // SEG-1: teto são por célula (3.0 bar abs). Alvo absurdo gravado não pode
-        // pedir boost acima do backstop absoluto nem dar a volta nas comparações.
+        // dar a volta nas comparações de uint16. O teto por célula (3.0 bar) é independente do
+        // backstop de MAP (kBoostCutMapBarX100): alvo acima do backstop é cortado por ele.
         for (auto& row : ems::engine::boost_target_bar_x1000) {
             for (auto& v : row) {
                 if (v > ems::engine::kBoostTargetMaxBarX1000) {

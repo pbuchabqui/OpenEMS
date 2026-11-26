@@ -58,7 +58,8 @@ inline bool adc_init_skip_repeat(bool inited, bool recovering, bool failed) noex
 void     adc_trigger_on_tooth(uint32_t tooth_period_ticks) noexcept;
 // Chamar do laço principal. Sem dentes do CKP dispara uma conversão a cada 10 ms (o TIM6 só
 // era disparado por dente) e rearma o DMA após erro.
-void     adc_idle_poll(uint32_t now_ms) noexcept;
+// allow_recovery_retry: false com o motor girando (o retry de adc_init bloqueia o laco).
+void     adc_idle_poll(uint32_t now_ms, bool allow_recovery_retry = true) noexcept;
 
 // Estado dos registradores que decidem se um pino chega ao ADC1 (diagnóstico de bancada, só leitura).
 struct AdcRegDiag {

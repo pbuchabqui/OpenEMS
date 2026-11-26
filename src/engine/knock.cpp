@@ -112,7 +112,7 @@ void knock_save_to_nvm() noexcept {
 }
 
 void knock_set_event_threshold(uint8_t threshold) noexcept {
-    g.event_threshold = threshold;
+    g.event_threshold = (threshold == 0u) ? 1u : threshold;   // 0 contaria toda janela como knock (SPK-3)
 }
 
 void knock_set_adc_threshold(uint16_t threshold) noexcept {

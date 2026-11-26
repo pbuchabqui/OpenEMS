@@ -35,6 +35,10 @@ static volatile uint8_t  g_debounce[ems::engine::cfg::kCylinderCount];
 
 // Contadores de eventos lidos pelo main loop (uint8_t = atômico em ARM Cortex-M).
 static volatile uint8_t  g_event_count[ems::engine::cfg::kCylinderCount];
+// Balde com vazamento (SPK-7): +kMisfireBucketInc por evento confirmado, -1 por janela
+// avaliada. Conta em combustoes, nao em tempo: um evento isolado esvazia sozinho, falha
+// persistente enche. DTC com nivel >= kMisfireBucketFault.
+static volatile uint8_t  g_bucket[ems::engine::cfg::kCylinderCount];
 
 // Inibe toda a detecção (ex.: durante decel cut — sem combustão é esperado).
 // Escrito pelo main loop, lido na ISR do CKP (volatile bool).
@@ -48,12 +52,15 @@ static void evaluate_window(uint8_t cyl) noexcept {
                              ems::engine::kMisfireThresholdQ8) >> 8u;
     const bool candidate = (g_power_sum_ns[cyl] > thresh);
 
+    if (g_bucket[cyl] > 0u) { g_bucket[cyl] = static_cast<uint8_t>(g_bucket[cyl] - 1u); }
     if (candidate) {
         if (g_debounce[cyl] < ems::engine::kMisfireDebounceCycles) {
             ++g_debounce[cyl];
         }
         if (g_debounce[cyl] >= ems::engine::kMisfireDebounceCycles) {
             if (g_event_count[cyl] < 255u) { ++g_event_count[cyl]; }
+            const uint16_t lvl = static_cast<uint16_t>(g_bucket[cyl]) + ems::engine::kMisfireBucketInc;
+            g_bucket[cyl] = static_cast<uint8_t>((lvl > 255u) ? 255u : lvl);
             g_debounce[cyl] = 0u;
         }
     } else {
@@ -116,7 +123,12 @@ void misfire_reset() noexcept {
         g_power_teeth[c]  = 0u;
         g_debounce[c]     = 0u;
         g_event_count[c]  = 0u;
+        g_bucket[c]       = 0u;
     }
+}
+
+bool misfire_fault_active(uint8_t cyl) noexcept {
+    return (cyl < kN) && (g_bucket[cyl] >= ems::engine::kMisfireBucketFault);
 }
 
 uint8_t misfire_get_event_count(uint8_t cyl) noexcept {

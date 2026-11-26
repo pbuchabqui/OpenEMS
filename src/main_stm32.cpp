@@ -493,7 +493,7 @@ uint32_t g_t_log_ms = g_t2ms_;
         }
 
         const uint32_t now = millis();
-        ems::hal::adc_idle_poll(now);
+        ems::hal::adc_idle_poll(now, ems::drv::ckp_engine_still(ems::hal::tim5_count()));
         // O FIFO de RX do USART tem 8 entradas (~0,7 ms a 115200): drenar só no slot de 2 ms
         // estourava (ORE) com qualquer rajada de mais de ~9 bytes (ex.: envelope de escrita do
         // TunerStudio). Drena em toda passada do laço para o ring de software (barato: só lê RDR).
@@ -710,10 +710,9 @@ uint32_t g_t_log_ms = g_t2ms_;
                 g_baro_stopped_since_ms = 0u;
             }
 
-            // Misfire: reporte de DTCs por TAXA — 5 eventos numa janela de 100 ms.
-            // SPK-7: limpa o contador a cada tick (este slot é de 100 ms), pelo que cada
-            // leitura mede os eventos deste período. Antes só limpava ao atingir ≥5,
-            // deixando eventos esporádicos acumular ao longo de minutos → DTC falso.
+            // Misfire: DTC pelo balde com vazamento do misfire_detect (taxa em combustoes).
+            // SPK-7: zerar um contador a cada 100 ms tornava o DTC inalcancavel (cada evento
+            // exige 3 janelas ruins); acumular sem vazar dava DTC falso por eventos esporadicos.
             if (snap.state == ems::drv::SyncState::FULL_SYNC) {
                 constexpr ems::engine::DiagnosticCode kMisfireCodes[4] = {
                     ems::engine::DiagnosticCode::MISFIRE_CYLINDER_1,
@@ -722,9 +721,7 @@ uint32_t g_t_log_ms = g_t2ms_;
                     ems::engine::DiagnosticCode::MISFIRE_CYLINDER_4,
                 };
                 for (uint8_t c = 0u; c < 4u; ++c) {
-                    const uint8_t n = ems::engine::misfire_get_event_count(c);
-                    ems::engine::misfire_clear_events(c);
-                    if (n >= ems::engine::kMisfireFaultThreshold) {
+                    if (ems::engine::misfire_fault_active(c)) {
                         ems::engine::DiagnosticManager::report_fault(
                             kMisfireCodes[c],
                             ems::engine::FaultSeverity::WARNING);

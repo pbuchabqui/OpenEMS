@@ -478,6 +478,34 @@ void test_misfire_all(void) {
     misfire_clear_events(0u);
     CHECK_EQ(misfire_get_event_count(0u), 0u, "event_count=0 after clear");
 
+    section("misfire: balde com vazamento (DTC por taxa em combustoes)");
+    {
+        auto feed_windows = [&](uint32_t windows, bool slow) {
+            ems::drv::CkpSnapshot sn = snap_mf;
+            sn.tooth_period_ns = slow ? normal_ns * 3u : normal_ns;
+            for (uint32_t w = 0u; w < windows; ++w) {
+                for (uint32_t t = 0u; t < (uint32_t)kMisfireWindowTeeth; ++t) {
+                    ems::drv::misfire_on_tooth(sn);
+                }
+            }
+        };
+        misfire_reset();
+        feed_windows(60u, true);
+        CHECK_TRUE(misfire_fault_active(0u), "falha persistente: DTC ativo");
+
+        misfire_reset();
+        feed_windows((uint32_t)kMisfireDebounceCycles, true);   // 1 evento isolado
+        CHECK_TRUE(misfire_get_event_count(0u) >= 1u, "evento isolado contado");
+        CHECK_TRUE(!misfire_fault_active(0u), "evento isolado: sem DTC");
+        for (uint32_t i = 0u; i < 20u; ++i) {                    // esporadico por muito tempo
+            feed_windows((uint32_t)kMisfireDebounceCycles, true);
+            feed_windows(40u, false);
+            CHECK_TRUE(!misfire_fault_active(0u), "esporadico nao acumula DTC");
+        }
+        misfire_reset();
+        CHECK_TRUE(!misfire_fault_active(0u), "reset limpa o balde");
+    }
+
     section("misfire: inhibit suppresses detection");
     misfire_reset();
     misfire_set_all_inhibit(true);

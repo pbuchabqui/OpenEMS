@@ -252,7 +252,8 @@ void adc_init() noexcept {
     // SEN-1: nova tentativa (boot ou retry periódico do adc_idle_poll). Repõe o estado
     // de falha para que uma recuperação bem-sucedida em runtime limpe o flag — antes,
     // g_adc_recovery_failed nunca mais saía de true e o limp era permanente até ao reset.
-    g_adc_recovery_failed = false;
+    // O flag de falha só cai no sucesso (abaixo): durante a reinicializacao o ADC segue
+    // reportado como em falha, nao como saudavel.
     g_adc_recovery_retries = 0u;
     // ── 1. Habilitar clocks ADC e GPIOs ─────────────────────────────────
     RCC_AHB1ENR |= RCC_AHB1ENR_GPDMA1EN;
@@ -368,6 +369,7 @@ ADC2_CFGR1 = ADC_CFGR1_RES_12BIT
     if (adc2_ok) { ADC2_CR |= ADC_CR_ADSTART; }
     if (adc1_ok && adc2_ok) {
         g_adc_recovery_retries = 0u;
+        g_adc_recovery_failed = false;
     }
     g_adc_init_ok = adc1_ok && adc2_ok && !g_adc_recovery_failed;
 }
@@ -394,12 +396,14 @@ void adc_trigger_on_tooth(uint32_t tooth_period_ticks) noexcept {
     }
 }
 
-void adc_idle_poll(uint32_t now_ms) noexcept {
+void adc_idle_poll(uint32_t now_ms, bool allow_recovery_retry) noexcept {
     // SEN-1: re-tenta o recovery em runtime. adc_init só era chamado no boot — uma falha
     // transitória de arranque (VDDA a subir, solda fria, brownout) deixava g_adc_recovering/
     // g_adc_recovery_failed true para sempre → MAP/TPS em fallback e limp até ao reset.
     // O skip-guard de adc_init já permite re-entrada quando recovering/failed.
-    if (g_adc_recovering || g_adc_recovery_failed) {
+    // allow_recovery_retry: o chamador (main) so autoriza com o motor parado — o retry refaz
+    // clocks/DMA/ADCAL e bloqueia o laco por centenas de us (HAL nao pode consultar o CKP).
+    if (allow_recovery_retry && (g_adc_recovering || g_adc_recovery_failed)) {
         if ((now_ms - g_adc_retry_last_ms) >= kAdcRetryBackoffMs) {
             g_adc_retry_last_ms = now_ms;
             adc_init();
@@ -501,7 +505,7 @@ static uint32_t g_adc_recovery_retries_mock = 0u;
 
 void     adc_init() noexcept {}
 void     adc_trigger_on_tooth(uint32_t t) noexcept { g_last_trigger_mod = t; }
-void     adc_idle_poll(uint32_t) noexcept {}
+void     adc_idle_poll(uint32_t, bool) noexcept {}
 AdcRegDiag adc_reg_diag() noexcept {
     // Valores fixos do host: PA3/PA4/PA5 analógicos (11b), sem modo diferencial.
     return AdcRegDiag{0xABFFFFFFu, 0u, 0x0001'4C0Fu, 0x0000'0C0Au, 0x0u, 0x0u, 0x0u, 0x0u};
