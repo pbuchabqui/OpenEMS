@@ -1,6 +1,6 @@
 # Roadmap e progresso OpenEMS
 
-> **Status:** vigente · validado 2026-11-22 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-26 (doc-check + conferência pontual contra o código)
 
 Reúne o antigo `progresso.md` (revisão e correção de `src/`, branch `fix/output-contract-cuts`, já mesclada em `main`) e o roadmap de produto. Nada aqui foi validado em hardware. `tools/ts/OpenEMS_model.msq` está versionado.
 
