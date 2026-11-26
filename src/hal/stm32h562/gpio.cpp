@@ -11,12 +11,13 @@ void gpio_set_af(volatile uint32_t* moder, volatile uint32_t* afrl, volatile uin
     if (pin < 8u) {
         if (afrl) {
             uint32_t shift = (pin & 7u) * 4u;
-            *afrl = (*afrl & ~(0xFu << shift)) | (af << shift);
+            *afrl = (*afrl & ~(0xFu << shift)) | (static_cast<uint32_t>(af) << shift);
         }
     } else {
         if (afrh) {
             uint32_t shift = (pin - 8u) * 4u;
-            *afrh = (*afrh & ~(0xFu << shift)) | (af << shift);
+            // P3: cast uint32 antes do shift — af promovido a int, AF12<<28 overflow signed (UB).
+            *afrh = (*afrh & ~(0xFu << shift)) | (static_cast<uint32_t>(af) << shift);
         }
     }
     if (moder) {

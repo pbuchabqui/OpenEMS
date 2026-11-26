@@ -250,7 +250,7 @@ void launch_tc_apply_from_page0(const uint8_t* page0, uint16_t len) noexcept;
 // saltava 56–70 e só aplicava o byte 71, logo trims/cmp_window/antijerk não
 // sobreviviam a reboot. Safe no-op se len < 77.
 constexpr uint16_t kTrimsDrivePage0Off = 56u;
-constexpr uint16_t kTrimsDrivePage0End = 77u;  // exclusive
+constexpr uint16_t kTrimsDrivePage0End = 80u;  // exclusive; P3: lê até byte 79 (rev_limit_soft_window @76, 4B)
 void apply_page0_trims_driveability(const uint8_t* page0, uint16_t len) noexcept;
 
 // page0[258]: polaridade de captura CKP/CMP (bit0=CKP falling, bit1=CMP falling).

@@ -224,11 +224,13 @@ bool can0_tx(const CanFrame& frame) noexcept {
 bool can0_rx_pop(CanFrame& out) noexcept {
     // 1. Verificar se há mensagem no RX FIFO0
     const uint32_t fqs = FDCAN1_RXF0S;
-    // HAL-3: RF0L (bit 4) = mensagem perdida por FIFO cheio (loop bloqueado >~750 µs,
-    // p.ex. erase/program de flash). Antes invisível — frames WBO2 perdidos sem diagnóstico.
-    if ((fqs & (1u << 4)) != 0u) {
+    // HAL-3: RF0L = mensagem perdida por FIFO0 cheio (loop bloqueado >~750 us, p.ex.
+    // erase/program de flash). Flag em FDCAN_IR (bit 2, write-1-to-clear); em RXF0S o
+    // RF0L (bit 25) e so leitura. Escrita direta (nunca |=): IR e W1C, RMW limparia
+    // tambem RF0N/RF0F pendentes.
+    if ((FDCAN1_IR & FDCAN_IR_RF0L) != 0u) {
         ++g_can_rx_lost;
-        FDCAN1_RXF0S = (1u << 4);   // rc_w1: limpa RF0L
+        FDCAN1_IR = FDCAN_IR_RF0L;
     }
     if ((fqs & 0xFu) == 0u) {   // F0FL, bits 3:0
         return false;  // nenhum elemento disponível

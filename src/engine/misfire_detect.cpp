@@ -4,6 +4,7 @@
 #include "engine/constants.h"
 #include "engine/ecu_sched.h"
 #include "drv/ckp.h"
+#include "hal/critical_section.h"
 
 #include <cstdint>
 #include <cstring>
@@ -117,6 +118,9 @@ void misfire_init() noexcept {
 }
 
 void misfire_reset() noexcept {
+    // P3: sob secção crítica — os acumuladores pertencem ao ISR (misfire_on_tooth);
+    // reset com o motor a rodar sem proteção dava somas tornadas.
+    ems::hal::CriticalSectionGuard guard;
     for (uint8_t c = 0u; c < kN; ++c) {
         g_power_sum_ns[c] = 0u;
         g_pred_sum_ns[c]  = 0u;

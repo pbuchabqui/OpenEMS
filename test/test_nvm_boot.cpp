@@ -161,7 +161,7 @@ void test_nvm_boot_table_loaders(void) {
 
     // Gate cal_layout_ok=false: nem VE, nem spark, nem lambda, nem eixos.
     nvm_erase_all_pages();
-    ve_table[0][0] = 7u;   // sentinela dentro da faixa de plausibilidade [5,200] (P2.3)
+    ve_table[0][0] = 7u;   // sentinela dentro da faixa de plausibilidade (piso 5, P2.3)
     CHECK_TRUE(nvm_save_calibration(1u, ve_pg, sizeof(ve_pg)), "regrava VE");
     nvm_boot_load_tables(false);
     CHECK_EQ(ve_table[0][0], 7u, "layout inválido: VE não é carregada");

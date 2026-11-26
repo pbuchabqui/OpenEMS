@@ -32,6 +32,7 @@ uint8_t spark_skip_get_ratio_q8() noexcept {
 void spark_skip_on_rev(bool cycle_start) noexcept {
     if (g_ratio_q8 == 0u) {
         g_mask = 0u;
+        g_prev_start = cycle_start;   // P3: rastreia a borda mesmo com ratio 0 (rearme não perde ciclo)
         return;
     }
     // A máscara vale por 720°: assim cada cilindro mascarado perde exatamente uma

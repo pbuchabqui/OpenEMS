@@ -82,7 +82,7 @@
 #define RCC_CFGR1       STM32_REG32(RCC_BASE + 0x01C)
 #define RCC_CFGR2       STM32_REG32(RCC_BASE + 0x020)
 #define RCC_PLL1CFGR    STM32_REG32(RCC_BASE + 0x028)
-#define RCC_CCIPR1      STM32_REG32(RCC_BASE + 0x0D8)  // USART1SEL[2:0]: 000=PCLK2, 011=HSI16
+#define RCC_CCIPR1      STM32_REG32(RCC_BASE + 0x0D8)  // USART1SEL[2:0]: 000=PCLK2, 011=hsi_ker_ck
 #define RCC_CCIPR5      STM32_REG32(RCC_BASE + 0x0E8)
 // FDCANSEL[9:8] (stm32h562xx.h / stm32h5xx_hal_rcc_ex.h): 00=HSE (reset), 01=PLL1Q, 10=PLL2Q
 #define RCC_CCIPR5_FDCANSEL_MSK      (3u << 8)
@@ -643,6 +643,9 @@ static inline void gpio_set_analog(volatile uint32_t* moder, uint8_t pin) noexce
 #define FDCAN1_IR    STM32_REG32(FDCAN1_BASE + FDCAN_IR_OFF)
 #define FDCAN1_IE    STM32_REG32(FDCAN1_BASE + FDCAN_IE_OFF)
 
+// FDCAN_IR bits (stm32h562xx.h: FDCAN_IR_RF0L_Pos = 2)
+#define FDCAN_IR_RF0L    (1u << 2)    // Rx FIFO 0 Message Lost (W1C)
+
 // FDCAN_PSR bits
 #define FDCAN_PSR_BO     (1u << 7)    // Bus_Off Status
 
@@ -830,11 +833,12 @@ static inline void nvic_enable_irq(uint8_t irq) noexcept {
 }
 
 static inline void nvic_set_priority(uint8_t irq, uint8_t prio) noexcept {
-    // Prioridade nos 4 bits superiores do byte IPR (como no STM32)
+    // Prioridade nos 4 bits superiores do byte IPR (como no STM32).
+    // P3: máscara de 4 bits — prio > 15 sangrava para o byte IPR adjacente.
     volatile uint32_t* ipr = reinterpret_cast<volatile uint32_t*>(
         NVIC_IPR_BASE + (irq / 4u) * 4u);
     uint32_t sh = (irq % 4u) * 8u;
-    *ipr = (*ipr & ~(0xFFu << sh)) | (static_cast<uint32_t>(prio) << (sh + 4u));
+    *ipr = (*ipr & ~(0xFFu << sh)) | ((static_cast<uint32_t>(prio) & 0xFu) << (sh + 4u));
 }
 
 // IRQ numbers — STM32H562 (RM0481 §Table 87 / cmsis-device-h5 stm32h562xx.h)

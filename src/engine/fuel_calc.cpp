@@ -56,6 +56,7 @@ uint32_t isqrt_u32(uint32_t x) noexcept {
 
 uint16_t g_ae_decay_ms = 0u;
 int32_t g_ae_pulse_us = 0;
+uint16_t g_ae_taper_ms = 0u;   // P3: taper do instante do disparo (não o corrente no decaimento)
 bool g_ae_stft_freeze = false;
 constexpr uint16_t kAePeriodMs = 2u;
 constexpr uint16_t kAeTaperLegacyTicksMax = 64u;
@@ -86,6 +87,7 @@ namespace ems::engine {
 void fuel_ae_reset() noexcept {
     g_ae_decay_ms = 0u;
     g_ae_pulse_us = 0;
+    g_ae_taper_ms = 0u;
     g_ae_stft_freeze = false;
 }
 
@@ -405,7 +407,10 @@ uint32_t inj_pulse_pw_us(uint32_t flow_us, uint16_t dead_time_us,
 
 int32_t calc_ae_pw_from_tpsdot(int16_t tpsdot_x10, int16_t clt_x10) noexcept {
     const int16_t thr = static_cast<int16_t>(ae_tpsdot_threshold_x10);
-    const int16_t abs_dot = (tpsdot_x10 >= 0) ? tpsdot_x10 : static_cast<int16_t>(-tpsdot_x10);
+    // P3: abs em int32 — negar -32768 em int16 é UB (wrap). O estimador clampa ±1000,
+    // mas callers/testes diretos podem passar o extremo.
+    const int32_t abs_dot = (tpsdot_x10 >= 0) ? static_cast<int32_t>(tpsdot_x10)
+                                              : -static_cast<int32_t>(tpsdot_x10);
     const bool tip_in  = (tpsdot_x10 > thr);
     const bool tip_out = (tpsdot_x10 < -thr);
 
@@ -442,6 +447,7 @@ int32_t calc_ae_pw_from_tpsdot(int16_t tpsdot_x10, int16_t clt_x10) noexcept {
         }
         g_ae_pulse_us = pulse;
         g_ae_decay_ms = taper_ms;
+        g_ae_taper_ms = taper_ms;   // P3: guarda o taper do disparo
         return g_ae_pulse_us;
     }
 
@@ -451,8 +457,11 @@ int32_t calc_ae_pw_from_tpsdot(int16_t tpsdot_x10, int16_t clt_x10) noexcept {
         } else {
             g_ae_decay_ms = 0u;
         }
+        // P3: divide pelo taper do disparo, não pelo corrente — encurtar ae_taper_ms
+        // a meio do decaimento dava fator >1 (pulso maior que o latch).
+        const uint16_t taper0 = (g_ae_taper_ms == 0u) ? kAePeriodMs : g_ae_taper_ms;
         return (g_ae_pulse_us * static_cast<int32_t>(g_ae_decay_ms)) /
-               static_cast<int32_t>(taper_ms);
+               static_cast<int32_t>(taper0);
     }
 
     g_ae_pulse_us = 0;
@@ -755,8 +764,15 @@ static uint16_t interp_eoi_3x3(uint32_t rpm_x10, int16_t clt_x10) noexcept
         clt_axis_biased[i] = static_cast<uint32_t>(
             static_cast<int32_t>(eoi_clt_axis_x10[i]) + kEoiClAxisBiasX10);
     }
-    const uint32_t clt_biased = static_cast<uint32_t>(
-        static_cast<int32_t>(clt_x10) + kEoiClAxisBiasX10);
+    // P3: clamp ao range do eixo ANTES do cast uint32 — clt_x10 < -100 °C (falha de
+    // sensor/frio extremo) + bias dava negativo → wrap uint32 → célula "quente" em
+    // vez da fria. Agora satura no nó mais frio do eixo.
+    int32_t clt_b = static_cast<int32_t>(clt_x10) + kEoiClAxisBiasX10;
+    const int32_t ax_lo = static_cast<int32_t>(clt_axis_biased[0]);
+    const int32_t ax_hi = static_cast<int32_t>(clt_axis_biased[kEoiTableSize - 1u]);
+    if (clt_b < ax_lo) { clt_b = ax_lo; }
+    if (clt_b > ax_hi) { clt_b = ax_hi; }
+    const uint32_t clt_biased = static_cast<uint32_t>(clt_b);
 
     const uint8_t xi = table_axis_index(eoi_rpm_axis_x10, kEoiTableSize, rpm_x10);
     const uint8_t yi = table_axis_index(clt_axis_biased, kEoiTableSize, clt_biased);

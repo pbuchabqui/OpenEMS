@@ -115,7 +115,7 @@ void finalize_fill() noexcept {
     ++g_seq;
 
     if (g_ring_count >= kDatalogRingBlocks) {
-        g_records_dropped += kDatalogRecordsPerBlock;
+        g_records_dropped += g_fill_n;   // P3: amostras reais do bloco (parcial pode ter < 15)
     } else {
         const uint8_t head = static_cast<uint8_t>((g_ring_tail + g_ring_count) % kDatalogRingBlocks);
         std::memcpy(g_ring[head], g_fill, kBlockBytes);

@@ -350,7 +350,10 @@ static inline void pin_transition(uint8_t idx, uint8_t high, uint8_t is_safe_sta
             g_inj_wdog_ticks[idx] = 0U;
         } else if (idx >= ECU_IGN_CH_FIRST && idx < (ECU_IGN_CH_FIRST + 4U)) {
             // IGN pin LOW = spark/safe: release dwell watchdog for that coil.
+            // P3: limpa também o timeout (simetria com o injetor) — um futuro force-HIGH
+            // sem arm não herda um watchdog obsoleto.
             g_dwell_arm_tick[idx - ECU_IGN_CH_FIRST] = 0U;
+            g_dwell_wdog_ticks[idx - ECU_IGN_CH_FIRST] = 0U;
         }
     }
     g_pin_last_state[idx] = high;
@@ -1005,7 +1008,12 @@ static void arm_angle_event(uint8_t ch, uint8_t action, uint32_t t, uint32_t too
         const uint32_t step = rest + si::g_mspark_inter_dwell_ticks;
         const int32_t window_x10 = si::g_advance_x10 + (int32_t)si::g_mspark_atdc_limit_deg * 10;
         for (uint8_t n = 1U; n <= n_extra; ++n) {
-            const uint64_t span_x10 = ((uint64_t)step * n * 60U) / tooth_ticks;
+            // Y1: arredonda PARA CIMA a conversão ticks→graus. A divisão truncada fazia
+            // span_x10 ligeiramente menor → admitia um spark extra que na verdade já
+            // ultrapassava o limite ATDC. Para cima = check conservador (último spark
+            // fica antes do limite).
+            const uint64_t span_x10 =
+                (((uint64_t)step * n * 60U) + tooth_ticks - 1U) / tooth_ticks;
             if ((int64_t)span_x10 >= window_x10) { break; }
             const uint32_t spark_n = t + step * n;
             arm_channel(ch, spark_n - si::g_mspark_inter_dwell_ticks, ECU_ACT_DWELL_START);

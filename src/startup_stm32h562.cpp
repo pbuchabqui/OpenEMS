@@ -80,8 +80,8 @@ extern "C" [[noreturn]] void Reset_Handler() {
         volatile uint32_t* cfgr2 = reinterpret_cast<volatile uint32_t*>(0x44020C20u);
         *cfgr2 &= ~0x77Fu;  // limpar HPRE+PPRE1+PPRE2
 
-        // USART1 clock = HSI16 directamente (independente de prescalers)
-        // CCIPR1 @ 0x44020CD8: USART1SEL[2:0] = 011 = HSI16
+        // USART1 clock = hsi_ker_ck directamente (independente de prescalers)
+        // CCIPR1 @ 0x44020CD8: USART1SEL[2:0] = 011 = hsi_ker_ck (HSI64/HSIDIV, reset /2 = 32 MHz)
         volatile uint32_t* ccipr1 = reinterpret_cast<volatile uint32_t*>(0x44020CD8u);
         *ccipr1 = (*ccipr1 & ~0x7u) | 0x3u;
     }

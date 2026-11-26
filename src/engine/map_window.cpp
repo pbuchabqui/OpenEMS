@@ -2,6 +2,7 @@
 #include "drv/sensors.h"
 #include "engine/calibration.h"
 #include "engine/engine_config.h"
+#include "hal/critical_section.h"
 
 namespace ems::engine {
 
@@ -124,6 +125,9 @@ uint16_t map_window_latest_bar_x1000() noexcept {
 }
 
 uint16_t map_window_mean_bar_x1000() noexcept {
+    // P3: lê os slots sob secção crítica — o ISR fecha janelas concorrentemente; sem
+    // proteção a soma misturava dois ciclos. (Diagnóstico; o fuel usa latest, atómico.)
+    ems::hal::CriticalSectionGuard guard;
     uint32_t sum = 0u;
     for (uint8_t i = 0u; i < kSlots; ++i) {
         sum += g_slot_bar_x1000[i];

@@ -89,8 +89,9 @@ inline void process_rx(uint32_t now_ms) noexcept {
     while (ems::hal::can0_rx_pop(frame)) {
         if (frame.extended) { continue; }
 
-        // WBO2
-        if (frame.id == g_wbo2_rx_id && frame.dlc >= 3u) {
+        // WBO2. P3: id=0 = desligado (coerente com can_rx_map) — antes tráfego ID 0
+        // com λ plausível virava fonte de lambda.
+        if (g_wbo2_rx_id != 0u && frame.id == g_wbo2_rx_id && frame.dlc >= 3u) {
             const uint16_t lambda_raw = static_cast<uint16_t>(
                                     frame.data[0] |
                                     (static_cast<uint16_t>(frame.data[1]) << 8u));

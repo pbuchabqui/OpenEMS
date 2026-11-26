@@ -337,6 +337,37 @@ void test_ckp_prime_on_tooth(void) {
                "prime dispara mesmo com rpm_x10=0 e ticks de 2 ms entre os dentes");
 }
 
+void test_ckp_prime_no_rearm_on_cranking_edge(void) {
+    section("ckp: prime nao rearma na borda de cranking (flap de sync / pos-partida)");
+    const auto crank_with_prime = [](uint32_t& t_ms, uint32_t rpm_x10, bool sync) {
+        for (uint32_t i = 0u; i < 7u; ++i) {
+            ckp_fire(kCrankPeriod);
+            for (int k = 0; k < 2; ++k) { quick_crank_update(t_ms += 2u, rpm_x10, sync, -400, 0); }
+        }
+    };
+
+    // (a) flap de sync a meio da partida, dentes continuam a chegar: 1 prime so.
+    quick_crank_reset();
+    ckp_test_reset(); g_ckp_cap = 0u;
+    quick_crank_set_prime_context(-400, 500);
+    uint32_t t_ms = 1000u;
+    crank_with_prime(t_ms, 3000u, true);
+    CHECK_TRUE(quick_crank_consume_prime() > 0u, "1o prime dispara");
+    crank_with_prime(t_ms, 0u, false);   // sync perdido: rpm_x10=0, cranking cai
+    crank_with_prime(t_ms, 3000u, true); // sync volta
+    CHECK_EQ(quick_crank_consume_prime(), 0u, "flap de sync mid-crank: sem 2o prime");
+
+    // (b) motor pegou (rpm >= exit); dip de rpm cru abaixo de exit nao gera prime.
+    quick_crank_reset();
+    ckp_test_reset(); g_ckp_cap = 0u;
+    quick_crank_set_prime_context(-400, 500);
+    t_ms = 5000u;
+    crank_with_prime(t_ms, 3000u, true);
+    CHECK_TRUE(quick_crank_consume_prime() > 0u, "prime antes de pegar");
+    crank_with_prime(t_ms, 8000u, true); // pegou; dentes crus ainda < exit
+    CHECK_EQ(quick_crank_consume_prime(), 0u, "pos-partida: dip de rpm sem prime");
+}
+
 void test_ckp_snap_fields(void) {
     section("ckp: snap fields accurate in FULL_SYNC");
 

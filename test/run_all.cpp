@@ -350,6 +350,7 @@ test_engine_calc_mspark_dwell_follows_normal();
     // ── CKP FASE 2 (snap fields, prime, phase_A, tooth_index) ─────────────
     printf("\n=== CKP (fase 3) ===");
     test_ckp_prime_on_tooth();
+    test_ckp_prime_no_rearm_on_cranking_edge();
     test_ckp_snap_fields();
     test_ckp_tooth_index_progression();
     test_ckp_lost_tooth_loses_sync();

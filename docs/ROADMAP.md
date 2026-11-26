@@ -28,7 +28,7 @@ Sem hardware. Reflete a divisão do README e a remoção dos projetos KiCad em 2
 
 Itens de "Registrado e deixado de propósito", resolvidos com host-tests.
 
-1. ~~USART1~~ feito em 2026-10-21: `system.cpp` seleciona PCLK2 (`RCC_CCIPR1` USART1SEL = 000) depois que o PLL assume o SYSCLK, e `uart.cpp` calcula o BRR a partir do SYSCLK real (125 MHz com PLL, 16 MHz se ficou em HSI16). Compila nas duas placas; o baud real só se confirma na bancada (Fase 2).
+1. ~~USART1~~ feito em 2026-10-21: `system.cpp` seleciona PCLK2 (`RCC_CCIPR1` USART1SEL = 000) depois que o PLL assume o SYSCLK, e `uart.cpp` calcula o BRR a partir do SYSCLK real (125 MHz com PLL, 32 MHz se ficou no HSI (hsi_ker_ck, HSIDIV /2)). Compila nas duas placas; o baud real só se confirma na bancada (Fase 2).
 2. ~~FDCAN~~ feito em 2026-10-21, com as fontes da ST (`stm32h562xx.h` e `stm32h5xx_hal_rcc_ex.h`): `FDCANSEL` está em `RCC_CCIPR5` (0xE8) bits [9:8], com 00 = HSE (reset, 8 MHz aqui), 01 = PLL1Q, 10 = PLL2Q. `system.cpp` agora liga `PLL1QEN`, programa `PLL1Q` = ÷8 (VCO 500 MHz, 62,5 MHz) e seleciona PLL1Q depois do lock. `can.cpp` ganhou um `static_assert` do bit timing (500 kbps). Compila nas duas placas; o bit rate real só se confirma na bancada.
 3. ~~`can0_tx`~~ feito em 2026-10-21: recusa o envio (retorna `false`) enquanto `FDCAN_CCCR_INIT` estiver ativo. Os chamadores em `can_stack.cpp` já tratam o retorno.
 4. ~~Gauge de lambda~~ feito em 2026-10-21: firmware (÷5) e dash (×5) já concordavam; o `openems.ini` escalava `lambda` e `lambdaTarget` com 0,004 e agora usa 0,005 (λ=1,000 aparece 1,000 no TunerStudio). A resolução citada em `server.py` passou de ±0,004 para ±0,005.

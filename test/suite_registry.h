@@ -242,6 +242,7 @@ void test_math_misfire_fuel_cut_inhibit(void);
 void test_math_misfire_window_wrap(void);
 void test_math_crc32_table(void);
 void test_ckp_prime_on_tooth(void);
+void test_ckp_prime_no_rearm_on_cranking_edge(void);
 void test_ckp_snap_fields(void);
 void test_ckp_tooth_index_progression(void);
 void test_ckp_lost_tooth_loses_sync(void);
