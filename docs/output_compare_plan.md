@@ -1,6 +1,6 @@
 # Plano: INJ e IGN por output compare de hardware (padrão OEM)
 
-> **Status:** histórico — plano da branch hw-oc-outputs, ainda não medido em bancada; não descreve o firmware do main. Fonte atual do comportamento: src/engine/ecu_sched.cpp e docs/pipeline_motor.md.
+> **Status:** histórico — plano executado e integrado ao main em 2026-11-30 por decisão do usuário, antes da medição em bancada (o A/B continua pendente); o texto abaixo é o plano original. Fonte atual do comportamento: src/engine/ecu_sched.cpp e docs/pipeline_motor.md.
 
 
 ## Contexto
@@ -118,13 +118,12 @@ Consequências:
 ## Bancada (depois da branch) e critério para o `main`
 - Jumpers nos pinos novos (IGN4 em PE14; INJ em PA5/PB3/PB10/PC4; FUEL em PA6; KNOCK em PA7, DNP) e o scope do estimulador religado a eles, **uma vez**.
   - Se a carrier estiver montada, cortar ou levantar as ligações antigas antes (PE15 → IGN4, PE14 → divisor do ARM, PE0/2/4/6 → INJ).
-  - Não gravar imagem do `main` na bancada com jumpers.
+  - (Plano original: "não gravar imagem do `main` na bancada com jumpers". Depois da integração o `main` já usa o mapa novo; a imagem que casa com a fiação antiga é o histórico anterior à integração.)
   - Só WeAct + estimulador: basta mudar os fios do scope.
 - Três imagens: IGN/INJ = 0/0 (linha de base), 1/0 e 1/1. Rodar T7b (`'k'`: custo de ISR, já que o despachador acorda duas vezes por borda), T7c, T7d A/B e T7e.
   - A calibração do scope precisa dar ≤ 1 µs para o T7e, senão usar o analisador externo.
   - **Uma corrida só vale** se o flag "OC ativo" do grupo estiver em 1 e, por canal, `armed` subir e `skip`/`armed` ficar pequeno. Senão a imagem rodou BSRR sem avisar.
-- **IGN entra no `main`** se o erro de faísca cair (corrida B, p99/máx da A) com `miss` = `orphan` = 0.
-- **INJ entra no `main`** se o p99/máx da largura cair com `orphan` = 0. O ganho esperado é de poucos µs e pode não ser mensurável. Nesse caso, integrar só por seguir o padrão OEM é decisão do usuário, registrada como exceção ao guardrail.
+- **Integrado ao `main` por decisão do usuário (2026-11-30), sem esperar a medição**, como exceção ao guardrail do CLAUDE.md. O A/B abaixo passa a ser validação, não critério de entrada: IGN deve mostrar o erro de faísca caindo (corrida B, p99/máx da A) com `miss` = `orphan` = 0; INJ, o p99/máx da largura caindo com `orphan` = 0 (ganho esperado de poucos µs, pode não ser mensurável). Se a medição contradisser, os interruptores `EMS_OUT_HW_OC_IGN/INJ` voltam a 0 e as branches `oc-modo-sw-bsrr` (0/0) e `oc-modo-so-ign` (1/0) trazem os outros dois modos como padrão.
 - No commit de integração: `docs/pipeline_motor.md`, `docs/ignition_system.md` / `docs/fueling_system.md` e `tools/doc_facts.txt` ("OC não usado", "PE15 = TIM1_CH4").
 
 ## Fora de escopo

@@ -36,7 +36,7 @@ constexpr uint8_t kIn2Pin = 3u;   // PD3
 #if EMS_BOARD_IS_VGT6 && EMS_EWG_POPULATED
 #error "VGT6: PB10 é a INJ3 (TIM2_CH3) e PA7 o KNOCK; realocar o EWG antes de popular"
 #endif
-#if defined(EMS_OUT_HW_OC_INJ) && EMS_OUT_HW_OC_INJ && EMS_EWG_POPULATED
+#if EMS_OUT_HW_OC_INJ && EMS_EWG_POPULATED
 #error "EMS_OUT_HW_OC_INJ=1 ocupa o TIM2: o EWG precisa de outro timer antes de ser populado"
 #endif
 

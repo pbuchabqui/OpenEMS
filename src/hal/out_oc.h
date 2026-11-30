@@ -13,7 +13,7 @@
  * All timers run from the same 250 MHz kernel clock with PSC=3 as TIM5 (16 ns
  * tick), so TIMx_CNT − TIM5_CNT is a constant measured once at init.
  *
- * Build switches (default 0 = BSRR on the same pins):
+ * Build switches (default 1 em hal/board_pinout.h; 0 = BSRR on the same pins):
  *   EMS_OUT_HW_OC_IGN — coils on TIM1 (VGT6) / TIM8 (RGT6)
  *   EMS_OUT_HW_OC_INJ — injectors on TIM2
  *
@@ -30,12 +30,7 @@
 #include "hal/regs.h"
 #endif
 
-#ifndef EMS_OUT_HW_OC_IGN
-#define EMS_OUT_HW_OC_IGN 0
-#endif
-#ifndef EMS_OUT_HW_OC_INJ
-#define EMS_OUT_HW_OC_INJ 0
-#endif
+// EMS_OUT_HW_OC_IGN / EMS_OUT_HW_OC_INJ: padrão em hal/board_pinout.h (incluído acima).
 
 namespace ems::hal {
 

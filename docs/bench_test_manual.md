@@ -368,7 +368,9 @@ Se ficar em 0, o religar falhou: pare e investigue antes de seguir.
 
 ### T7b2 — Saídas por output compare (`tools/isr_diag.py --oc`)
 
-Só para imagens compiladas com `EXTRA_CFLAGS="-DEMS_OUT_HW_OC_IGN=1 -DEMS_OUT_HW_OC_INJ=1"` (padrão 0 = BSRR; plano em
+Padrão do build: comparador ligado (`EMS_OUT_HW_OC_IGN=1`, `EMS_OUT_HW_OC_INJ=1`). A imagem de linha de base do A/B (BSRR
+nos mesmos pinos) é `EXTRA_CFLAGS="-DEMS_OUT_HW_OC_IGN=0 -DEMS_OUT_HW_OC_INJ=0"`; só ignição por hardware é `-DEMS_OUT_HW_OC_INJ=0`
+(os branches `oc-modo-sw-bsrr` e `oc-modo-so-ign` trazem esses dois modos como padrão). Plano em
 `docs/output_compare_plan.md`). O comando `'o'` devolve 129 bytes: o mapa de canais que estão de fato no comparador
 (bit por `ECU_CH_*`) e, por canal, `armed` (bordas entregues ao timer), `miss` (borda armada que o pino não tomou),
 `skip` (PREARM que caiu para o software: canal ocupado ou antecedência curta; pulso de injeção menor que 100 µs cai aqui

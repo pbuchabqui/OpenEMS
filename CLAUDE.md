@@ -2,7 +2,7 @@
 
 ECU para motores a combustao interna (STM32H562, C++17 embarcado). Prioridade: baixa latencia, baixo jitter e previsibilidade temporal. Escopo: so o firmware da roda 60-2 + sensor de fase, captura em TIM5 (CKP Hall ou VR, escolhido por jumper na placa de interface; CMP Hall); o tree encoder MT6835 foi abandonado.
 
-Hardware: bancada WeAct H562 VGT6 + estimulador STM32 (`tools/stm32_bench`; `tools/esp32_combined` e o antecessor), sem atuadores; INJ/IGN/ETB saem direto por GPIO. **Fora do projeto** (nao assumir, nao citar como em uso): placa de producao v1/v2 e os CIs TLE8888, MC33810, L9960T, CJ125 e TPS65381A. Docs de hardware marcados `historico` ou `fora-de-escopo` nao descrevem o hardware atual; a fonte e o codigo (`src/hal/out_pins.h`) e `docs/hw/README.md`.
+Hardware: bancada WeAct H562 VGT6 + estimulador STM32 (`tools/stm32_bench`; `tools/esp32_combined` e o antecessor), sem atuadores; INJ/IGN saem pelo comparador de saída dos timers, como nas ECUs OEM (IGN TIM1 no VGT6 / TIM8 no RGT6, INJ TIM2; GPIO BSRR como fallback por canal), e o ETB por GPIO/PWM. INJ e IGN têm prioridade de timer e pino sobre os demais periféricos (`docs/hw/pinout.md`). **Fora do projeto** (nao assumir, nao citar como em uso): placa de producao v1/v2 e os CIs TLE8888, MC33810, L9960T, CJ125 e TPS65381A. Docs de hardware marcados `historico` ou `fora-de-escopo` nao descrevem o hardware atual; a fonte e o codigo (`src/hal/out_pins.h`) e `docs/hw/README.md`.
 
 ## Seguranca
 
@@ -17,14 +17,14 @@ Hardware: bancada WeAct H562 VGT6 + estimulador STM32 (`tools/stm32_bench`; `too
 
 ## Guardrails
 
-- Antes de construir ferramenta, diagnostico ou feature opt-in: dizer o ganho medido sobre a estrategia OEM de referencia (ex. IAW 4SF) e a alternativa mais simples (ex. osciloscopio). Sem ganho demonstrado, nao entra no `main` (fica em branch).
+- Antes de construir ferramenta, diagnostico ou feature opt-in: dizer o ganho medido sobre a estrategia OEM de referencia (ex. IAW 4SF) e a alternativa mais simples (ex. osciloscopio). Sem ganho demonstrado, nao entra no `main` (fica em branch). **Excecao registrada:** INJ/IGN por output compare (`docs/output_compare_plan.md`) entrou no `main` por decisao do usuario em 2026-11-30, sem ganho medido em bancada; o A/B (T7b2, T7d, T7e) segue pendente e, se contradisser, `EMS_OUT_HW_OC_IGN/INJ` voltam a 0.
 - O sistema tem de funcionar em qualquer motor 4 cilindros: sem constante por motor; o offset do gatilho (`trigger_tooth0_engine_deg`) e a unica calibracao geometrica.
 
 ## Restricoes de codigo
 
 - Sem STL no caminho critico, sem alocacao dinamica em runtime, sem excecoes, sem aliases de compatibilidade (so perifericos e nomes STM32H562 reais).
 - Camadas descendentes: APP > ENGINE > DRV > HAL > HW. `ENGINE`/`DRV` nao incluem `app/` (sinais de veiculo entram por `engine/vehicle_inputs.h`). `hal/regs.h` so em engine via `tools/include_allowlist.txt`.
-- Hot-path de `ecu_sched` (`ecu_sched_internal.h`): nao mover `evt_insert`/arm/dispatch para outro `.cpp`. Escrita de GPIO so se for header-inline (`out_pin_write`).
+- Hot-path de `ecu_sched` (`ecu_sched_internal.h`): nao mover `evt_insert`/arm/dispatch para outro `.cpp`. Escrita de GPIO e acesso ao comparador so se forem header-inline (`out_pin_write`, `out_oc.h`).
 - Base de tempo do motor e TIM5. Nunca usar USB SOF como referencia temporal.
 
 ## Errata ES0565 que mordem

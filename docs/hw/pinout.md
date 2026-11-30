@@ -4,7 +4,7 @@
 
 **Fonte de verdade do pinout.** Detalhe completo por pino dos dois packages
 suportados. O `README.md` mantém apenas o resumo das diferenças e aponta para
-aqui. Código de referência: `ecu_sched.cpp` (INJ/IGN BSRR), `hal/out_pins.h`
+aqui. Código de referência: `ecu_sched.cpp` (INJ/IGN PREARM/COMMIT), `hal/out_oc.h` (comparador dos timers), `hal/out_pins.h`
 (mapas + `static_assert` por board), `etb_driver.cpp`, `timer.cpp`
 (CKP/CMP/ETB PWM), `adc.cpp`.
 
@@ -69,9 +69,9 @@ No RGT6 os pinos PE não existem — INJ/IGN/ETB foram redistribuídos por A/B/C
 
 | | RGT6 | VGT6 |
 |--|------|------|
-| INJ/IGN | GPIO **BSRR** multi-porto (A/B/C) | GPIO **BSRR** multi-porto (A/B/C/E): INJ no TIM2, IGN no TIM1 |
+| INJ/IGN | comparador: IGN TIM8, INJ1/2 TIM2; INJ3/4 **BSRR** (sem timer) | comparador: INJ TIM2, IGN TIM1; BSRR multi-porto (A/B/C/E) com `EMS_OUT_HW_OC_*=0` |
 | ETB PWM | TIM3 @ PA6 | TIM15 @ PE5 |
-| TIM OC | IGN TIM8_CH1–4 (PC6–9 AF3), INJ1/2 TIM2_CH1/2 (PA15/PB3 AF1) com `EMS_OUT_HW_OC_*=1`; INJ3/4 sem timer | IGN TIM1_CH1–4 (PE9/11/13/14 AF1) com `EMS_OUT_HW_OC_IGN=1` |
+| TIM OC | IGN TIM8_CH1–4 (PC6–9 AF3), INJ1/2 TIM2_CH1/2 (PA15/PB3 AF1); INJ3/4 sem timer | IGN TIM1_CH1–4 (PE9/11/13/14 AF1), INJ TIM2_CH1–4 (PA5/PB3/PB10/PC4 AF1) |
 
 ### Conflitos / limitações WeAct RGT6
 
@@ -120,8 +120,8 @@ No RGT6 os pinos PE não existem — INJ/IGN/ETB foram redistribuídos por A/B/C
 
 | Funcao | Pino | Notas |
 |---|---|---|
-| INJ1–4 | **PA5 / PB3 / PB10 / PC4** | BSRR, ou TIM2_CH1–4 AF1 com `EMS_OUT_HW_OC_INJ=1` |
-| IGN1–4 | **PE9 / PE11 / PE13 / PE14** | BSRR GPIOE, ou TIM1_CH1–4 AF1 com `EMS_OUT_HW_OC_IGN=1` |
+| INJ1–4 | **PA5 / PB3 / PB10 / PC4** | TIM2_CH1–4 AF1 (padrão); BSRR com `EMS_OUT_HW_OC_INJ=0` |
+| IGN1–4 | **PE9 / PE11 / PE13 / PE14** | TIM1_CH1–4 AF1 (padrão); BSRR GPIOE com `EMS_OUT_HW_OC_IGN=0` |
 
 Ordem de canais BSRR = `ECU_CH_*`:
 `[INJ3, INJ4, INJ1, INJ2, IGN4, IGN3, IGN2, IGN1]`. Actuadores active-high;
@@ -206,8 +206,8 @@ em runtime). ADC1 e ADC2 ficam single-ended explícito (`DIFSEL` = 0): o `PA5` �
 
 | Pino | Dono | Configura | Quando |
 |---|---|---|---|
-| PA5, PB3, PB10, PC4 | INJ1–4 | `out_pins_hw_init` (GPIO LOW), depois `out_oc_hw_init` (AF1 do TIM2) se `EMS_OUT_HW_OC_INJ=1` | boot (Reset_Handler / openems_init); OC depois do `ECU_Hardware_Init` |
-| PE9, PE11, PE13, PE14 | IGN1–4 | idem, AF1 do TIM1 com `EMS_OUT_HW_OC_IGN=1` | idem |
+| PA5, PB3, PB10, PC4 | INJ1–4 | `out_pins_hw_init` (GPIO LOW), depois `out_oc_hw_init` (AF1 do TIM2; `EMS_OUT_HW_OC_INJ=0` deixa em GPIO) | boot (Reset_Handler / openems_init); OC depois do `ECU_Hardware_Init` |
+| PE9, PE11, PE13, PE14 | IGN1–4 | idem, AF1 do TIM1 (`EMS_OUT_HW_OC_IGN=0` deixa em GPIO) | idem |
 | PE15 | leitura do ARM (carrier) | entrada | firmware não lê hoje |
 | PA6, PA7 | FUEL_PRESS, KNOCK | `adc_init` (analógico) | boot e re-init |
 | PB10 (EWG) | — | `tim2_pwm_init` não pode rodar: `ewg_driver.cpp` barra `EMS_EWG_POPULATED` no VGT6 | — |
