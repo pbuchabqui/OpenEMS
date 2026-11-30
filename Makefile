@@ -102,6 +102,7 @@ HAL_COMMON_SRC = $(SRC_DIR)/hal/adc.cpp $(SRC_DIR)/hal/can.cpp \
                   $(SRC_DIR)/hal/flex_fuel.cpp \
                   $(SRC_DIR)/hal/ac_request.cpp \
                   $(SRC_DIR)/hal/out_pins.cpp \
+                  $(SRC_DIR)/hal/out_oc.cpp \
                   $(SRC_DIR)/hal/sd.cpp \
                   $(SRC_DIR)/hal/sd_sim.cpp
 HAL_STM32H562_SRC = $(SRC_DIR)/hal/stm32h562/system.cpp \
@@ -143,7 +144,8 @@ HOST_TEST_SUITES = $(TEST_DIR)/test_etb.cpp \
                    $(TEST_DIR)/test_protocol.cpp \
                    $(TEST_DIR)/test_output.cpp \
                    $(TEST_DIR)/test_can_stack.cpp \
-                   $(TEST_DIR)/test_datalog.cpp
+                   $(TEST_DIR)/test_datalog.cpp \
+                   $(TEST_DIR)/test_out_oc.cpp
 HOST_TEST_SRC = $(ENGINE_SRC) $(DRV_SRC) $(APP_SRC) $(HAL_COMMON_SRC) \
                 $(SRC_DIR)/hal/stm32h562/timer.cpp \
                 $(SRC_DIR)/hal/stm32h562/system.cpp \

@@ -28,6 +28,12 @@ constexpr uint8_t kIn2Pin = 3u;   // PD3
 // GPIOD).
 #define EMS_EWG_POPULATED 0
 
+// Injetores por output compare usam o TIM2 inteiro (32 bits livre-corrente, ARR=0xFFFFFFFF):
+// o PWM de 10 kHz do EWG no TIM2 não pode coexistir (docs/output_compare_plan.md).
+#if defined(EMS_OUT_HW_OC_INJ) && EMS_OUT_HW_OC_INJ && EMS_EWG_POPULATED
+#error "EMS_OUT_HW_OC_INJ=1 ocupa o TIM2: o EWG precisa de outro timer antes de ser populado"
+#endif
+
 }  // namespace
 
 namespace ems::hal {

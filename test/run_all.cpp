@@ -452,6 +452,10 @@ test_can_stack_bus_off_recovery();
     test_datalog_protocol_cmd_l();
     test_datalog_failures();
 
+    printf("\n=== OUTPUT COMPARE (INJ/IGN por hardware) ===");
+    test_out_oc_table_and_enable_mask();
+    test_out_oc_model_fires_in_time_order();
+
     // ── Summary ───────────────────────────────────────────────────────────────
     printf("\n============================================================\n");
     printf("Results: %d PASS  %d FAIL\n", g_pass, g_fail);

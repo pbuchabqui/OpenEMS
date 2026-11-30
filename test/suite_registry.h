@@ -334,3 +334,5 @@ void test_datalog_region_full(void);
 void test_datalog_enable_and_rate(void);
 void test_datalog_protocol_cmd_l(void);
 void test_datalog_failures(void);
+void test_out_oc_table_and_enable_mask(void);
+void test_out_oc_model_fires_in_time_order(void);
