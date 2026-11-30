@@ -95,10 +95,10 @@ TIM5_CH3. Repouso = LOW.
 | PE11 | IGN2 | ← GPIO 33 | scope |
 | PE13 | IGN3 | — | sem entrada livre no ESP32: use o osciloscópio |
 | PE14 | IGN4 | — | sem entrada livre no ESP32: use o osciloscópio |
-| PE0 | INJ1 | ← GPIO 27 | scope |
-| PE2 | INJ2 | ← GPIO 14 | scope |
-| PE4 | INJ3 | ← GPIO 12 | scope |
-| PE6 | INJ4 | ← GPIO 13 | scope |
+| PA5 | INJ1 | ← GPIO 27 | scope |
+| PB3 | INJ2 | ← GPIO 14 | scope |
+| PB10 | INJ3 | ← GPIO 12 | scope |
+| PC4 | INJ4 | ← GPIO 13 | scope |
 | PA9 / PA10 | USART1 TX / RX | — | opcional: adaptador USB-serial, 115200 8N1 |
 | USB-C | USB CDC | — | transporte principal do dashboard |
 | GND | GND | GND | **obrigatório**, comum a tudo |
@@ -273,13 +273,13 @@ Desligue o modo lâmpada ao terminar (ele também cai no reset).
 1. Aba **Outputs**: arme o teste (o dashboard manda o keepalive enquanto estiver
    armado). Dispare INJ1 com 1000 µs, 5000 µs e 20000 µs (o máximo é
    30000 µs, `src/engine/output_test.cpp:98`).
-2. Meça a largura do pulso em PE0. Repita em INJ2–4.
+2. Meça a largura do pulso em PA5 (INJ1). Repita em INJ2–4.
 
 **Passa:** largura = valor pedido, ±2 µs.
 
 **Parte B — em funcionamento:**
 1. Gerador a 3000 RPM, `MAP 60`, sincronismo `FULL` e `seq`.
-2. Compare a largura em PE0 com o `pw` do dashboard ou do script (resolução
+2. Compare a largura em PA5 (INJ1) com o `pw` do dashboard ou do script (resolução
    0,1 ms).
 
 **Passa:** uma abertura por injetor a cada 720°, uma a cada cilindro, na ordem

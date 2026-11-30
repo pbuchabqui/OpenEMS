@@ -1,4 +1,5 @@
 #include "hal/ewg_driver.h"
+#include "hal/board_pinout.h"
 
 #ifdef TARGET_STM32H562
 #include "hal/stm32h562/regs.h"
@@ -30,6 +31,11 @@ constexpr uint8_t kIn2Pin = 3u;   // PD3
 
 // Injetores por output compare usam o TIM2 inteiro (32 bits livre-corrente, ARR=0xFFFFFFFF):
 // o PWM de 10 kHz do EWG no TIM2 não pode coexistir (docs/output_compare_plan.md).
+// VGT6: PB10 (PWM do EWG) é a INJ3 e PA7 (DIR) é o KNOCK — o EWG não cabe neste package
+// sem outro timer e outros pinos.
+#if EMS_BOARD_IS_VGT6 && EMS_EWG_POPULATED
+#error "VGT6: PB10 é a INJ3 (TIM2_CH3) e PA7 o KNOCK; realocar o EWG antes de popular"
+#endif
 #if defined(EMS_OUT_HW_OC_INJ) && EMS_OUT_HW_OC_INJ && EMS_EWG_POPULATED
 #error "EMS_OUT_HW_OC_INJ=1 ocupa o TIM2: o EWG precisa de outro timer antes de ser populado"
 #endif

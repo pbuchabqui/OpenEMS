@@ -1,11 +1,11 @@
 /**
  * @file engine/knock.cpp
- * @brief Knock detection via ADC (PA5 / ADC1_IN6).
+ * @brief Knock detection via ADC (RGT6: PA5 / ADC1_INP19; VGT6: PA7 / ADC1_INP7).
  *
- * O2 sensor input foi migrado para CAN exclusivamente, liberando o canal
- * ADC1_IN6 (PA5) para o sensor de knock (piezo + filtro passa-banda externo).
+ * O2 sensor input foi migrado para CAN exclusivamente; o canal de knock é o do
+ * hal/adc.cpp (kKnockInp): PA5 no RGT6, PA7 no VGT6 (lá o PA5 é a INJ1).
  *
- * Hardware: sensor piezo → filtro BP externo → PA5 / ADC1_IN6.
+ * Hardware: sensor piezo → filtro BP externo → canal de knock do ADC1.
  * Software: sample_fast_channels() chama knock_adc_update(raw) 12×/rev
  * (acumulador kFastSamplesPerRev, não a cada dente) enquanto a janela
  * estiver ativa; knock_cycle_complete() aplica retard/recovery.

@@ -47,7 +47,7 @@
 
 - **Dual board:** `make firmware BOARD=rgt6|vgt6` → `openems-rgt6.bin` / `openems-vgt6.bin` (`docs/hw/pinout.md`).
 - **RGT6:** INJ PA15/PB3/PC10/PC11 · IGN PC6–9 · ETB PA6/PA8/PB4 · OIL PC1.
-- **VGT6:** INJ PE0/2/4/6 · IGN PE9/11/13/14 · ETB PE5/7/8.
+- **VGT6:** INJ PA5/PB3/PB10/PC4 (TIM2) · IGN PE9/11/13/14 (TIM1) · ETB PE5/7/8.
 - **Mapas INJ/IGN:** `hal/out_pins.h` (fonte unica; `static_assert` por board).
 - **Boot safe:** `ecu_sched_outputs_safe_early()` → `out_pins_hw_init()` logo apos
   clock (RGT6: PA15 JTDI; VGT6: PE* LOW). Actuadores active-high.

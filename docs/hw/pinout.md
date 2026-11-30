@@ -12,7 +12,7 @@ O firmware selecciona o package no **build** (não em runtime):
 
 ```bash
 make firmware BOARD=rgt6   # default — WeAct LQFP64
-make firmware BOARD=vgt6   # LQFP100 GPIOE (INJ/IGN/ETB em PE*)
+make firmware BOARD=vgt6   # LQFP100 (INJ PA5/PB3/PB10/PC4 no TIM2, IGN/ETB em PE*)
 # bins: /tmp/openems-build/bin/openems-rgt6.bin | openems-vgt6.bin
 ```
 
@@ -33,9 +33,9 @@ ir ao comparador do timer como nas ECUs OEM (`src/hal/out_oc.h`, `docs/output_co
 | Flag C | `-DEMS_BOARD_RGT6` | `-DEMS_BOARD_VGT6` |
 | Bin | `openems-rgt6.bin` | `openems-vgt6.bin` |
 
-**Porquê divergir:** o RGT6 **não tem port E**. O mapa VGT6 concentrou INJ/IGN/ETB
-DIR/PWM em **PE\*** (BSRR único, fiação limpa no LQFP100). No RGT6 esses pinos
-**não existem** — INJ/IGN/ETB foram redistribuídos por A/B/C.
+**Porquê divergir:** o RGT6 **não tem port E**. No VGT6 a IGN e o ETB ficam em **PE\*** e os
+injetores nos quatro canais do TIM2 (PA5/PB3/PB10/PC4), pela prioridade de timer e pino de INJ/IGN.
+No RGT6 os pinos PE não existem — INJ/IGN/ETB foram redistribuídos por A/B/C.
 
 ### Comparação lado a lado (o que muda)
 
@@ -47,10 +47,10 @@ DIR/PWM em **PE\*** (BSRR único, fiação limpa no LQFP100). No RGT6 esses pino
 | USB DM/DP | **PA11 / PA12** | PA11 / PA12 | Igual |
 | CAN | **PB8 / PB9** | PB8 / PB9 | Igual |
 | LED | **PB2** | PB2 | Igual |
-| **INJ1** | **PA15** | **PE0** | Remap RGT6 |
-| **INJ2** | **PB3** | **PE2** | Remap RGT6 |
-| **INJ3** | **PC10** | **PE4** | Remap; WeAct: PB10/11 **não** no header |
-| **INJ4** | **PC11** | **PE6** | Remap RGT6 |
+| **INJ1** | **PA15** | **PA5** | VGT6 TIM2_CH1 AF1 (sem pull-up no reset; o PA15 tem o do JTDI) |
+| **INJ2** | **PB3** | **PB3** | TIM2_CH2 AF1; perde o SWO (não habilitar trace) |
+| **INJ3** | **PC10** | **PB10** | VGT6 TIM2_CH3 AF1 (no header da WeAct VGT6); WeAct RGT6: PB10/11 **não** no header |
+| **INJ4** | **PC11** | **PC4** | VGT6 TIM2_CH4 AF1 |
 | **IGN1** | **PC6** | **PE9** | Remap RGT6 |
 | **IGN2** | **PC7** | **PE11** | Remap RGT6 |
 | **IGN3** | **PC8** | **PE13** | Remap; ⚠️ vs SDMMC PC8 |
@@ -59,17 +59,17 @@ DIR/PWM em **PE\*** (BSRR único, fiação limpa no LQFP100). No RGT6 esses pino
 | **ETB DIR open** | **PA8** | **PE7** | Remap RGT6 |
 | **ETB DIR close** | **PB4** | **PE8** | Remap RGT6 |
 | ETB_TPS1 / TPS2 | PA2 / PC5 | PA2 / PC5 | Igual (ADC) |
-| EWG PWM | PB10 TIM2_CH3 | PB10 TIM2_CH3 | PB10 livre de INJ no mapa actual (WeAct: pino pode não sair no header) |
-| EWG DIR | PA7 (+ PD3 no driver, **sem GPIOD no RGT6**) | PA7 / pino dedicado VGT6 | PD3 inválido no RGT6 |
+| EWG PWM | PB10 TIM2_CH3 | — | VGT6: TIM2 e PB10 são dos injetores; EWG diferido, precisa de outro timer (`ewg_driver.cpp` barra `EMS_EWG_POPULATED`) |
+| EWG DIR | PA7 (+ PD3 no driver, **sem GPIOD no RGT6**) | — | VGT6: PA7 é o KNOCK |
 | Flex / VVT | PB5 / PB6–7 | PB5 / PB6–7 | Igual |
 | Pedido A/C | PB11 (entrada, pull-down, ativo alto, debounce 50 ms) | PB11 | `hal/ac_request.cpp`; WeAct RGT6 não expõe PB11 no header |
-| ADC sensores (MAP…OIL) | ver tabela ADC | mesma atribuição ADC actual | Igual no tree actual |
+| ADC sensores (MAP…OIL) | ver tabela ADC | ver tabela ADC | VGT6: KNOCK em PA7, FUEL_PRESS em PA6 |
 
 ### Drive eléctrico
 
 | | RGT6 | VGT6 |
 |--|------|------|
-| INJ/IGN | GPIO **BSRR** multi-porto (A/B/C) | GPIO **BSRR** só **GPIOE** |
+| INJ/IGN | GPIO **BSRR** multi-porto (A/B/C) | GPIO **BSRR** multi-porto (A/B/C/E): INJ no TIM2, IGN no TIM1 |
 | ETB PWM | TIM3 @ PA6 | TIM15 @ PE5 |
 | TIM OC | IGN TIM8_CH1–4 (PC6–9 AF3), INJ1/2 TIM2_CH1/2 (PA15/PB3 AF1) com `EMS_OUT_HW_OC_*=1`; INJ3/4 sem timer | IGN TIM1_CH1–4 (PE9/11/13/14 AF1) com `EMS_OUT_HW_OC_IGN=1` |
 
@@ -120,7 +120,7 @@ DIR/PWM em **PE\*** (BSRR único, fiação limpa no LQFP100). No RGT6 esses pino
 
 | Funcao | Pino | Notas |
 |---|---|---|
-| INJ1–4 | **PE0 / PE2 / PE4 / PE6** | BSRR GPIOE |
+| INJ1–4 | **PA5 / PB3 / PB10 / PC4** | BSRR, ou TIM2_CH1–4 AF1 com `EMS_OUT_HW_OC_INJ=1` |
 | IGN1–4 | **PE9 / PE11 / PE13 / PE14** | BSRR GPIOE, ou TIM1_CH1–4 AF1 com `EMS_OUT_HW_OC_IGN=1` |
 
 Ordem de canais BSRR = `ECU_CH_*`:
@@ -148,7 +148,7 @@ safe = LOW. Boot safe: `ecu_sched_outputs_safe_early()` → `out_pins_hw_init()`
 |---|---|---|
 | ETB PWM | TIM15_CH1 AF4 | **PE5** |
 | ETB DIR open / close | GPIO | **PE7 / PE8** |
-| ETB_TPS / Flex / VVT / EWG PWM | | iguais à coluna RGT6 (ADC/PB5–7/PB10) |
+| ETB_TPS / Flex / VVT | | iguais à coluna RGT6 (ADC/PB5–7) |
 
 > Os limites TPS1/TPS2 do ETB são recalibrados a cada power-on por varredura dos
 > batentes (`etb_autocal`); a última calibração boa é persistida (EtbCalRecord,
@@ -172,32 +172,45 @@ INJ/IGN saem direto por GPIO; `PE14` e `PE3` (antigos INJEN/IGNEN) e o SPI2
 (`PB12`–`PB15`) ficam livres.
 
 No VGT6 os relés ficam em `GPIOE` (`PE10`/`PE12`). ⚠️ **`PE1` não existe no STM32H562VGTx LQFP100**
-(pad 98 = VCAP) — ver `stm32h562_ref.md` §3.1. Restantes PE: INJ PE0/2/4/6,
-IGN PE9/11/13/14, ETB PE5/7/8; `PE15` lê o ARM da carrier. Partilhar o porto com INJ/IGN é seguro: o
+(pad 98 = VCAP) — ver `stm32h562_ref.md` §3.1. Restantes PE: IGN PE9/11/13/14,
+ETB PE5/7/8; `PE15` lê o ARM da carrier; PE0/2/4/6 ficaram livres (as INJ foram para o TIM2). Partilhar o porto com INJ/IGN é seguro: o
 acionamento é por **BSRR**, set/reset atómico por bit, sem read-modify-write.
 
 > ⚠️ **O RGT6 mantém o conflito** — `PB12`/`PB13` continuam a colidir com o SPI2
 > lá. O RGT6 não é o alvo da placa de interface; se vier a ser, tem de resolver
 > isto (não tem GPIOE). O mesmo SPI2 é candidato a um futuro **TPIC8101** (knock).
 
-## ADC (sensores) — comum nos dois packages (tree actual)
+## ADC (sensores) — por package (`src/hal/adc.cpp`, `kKnockInp`/`kFuelInp`)
 
 | Funcao | ADC | Pino / INP |
 |---|---|---|
 | MAP | ADC1 | **PA3** / INP15 |
 | TPS | ADC1 | **PA4** / INP18 |
-| KNOCK | ADC1 | **PA5** / INP19 |
+| KNOCK | ADC1 | RGT6 **PA5** / INP19 · VGT6 **PA7** / INP7 |
 | ETB_TPS1 | ADC1 | **PA2** / INP14 |
 | ETB_TPS2 | ADC1 | **PC5** / INP8 |
 | APP1 | ADC1 | **PC0** / INP10 |
 | APP2 | ADC1 | **PC2** / INP12 |
 | CLT | ADC2 | **PB0** / INP9 |
 | IAT | ADC2 | **PB1** / INP5 |
-| FUEL_PRESS | ADC2 | **PC4** / INP4 |
+| FUEL_PRESS | ADC2 | RGT6 **PC4** / INP4 · VGT6 **PA6** / INP3 |
 | OIL_PRESS | ADC2 | **PC1** / INP11 |
 | VBATT | ADC2 | **PC3** / INP13 |
 
 **Nota:** WBO2 lambda exclusivamente via CAN (FDCAN1). Sem ADC O2.
+
+No VGT6 o `PA5` (INJ1) e o `PC4` (INJ4) nunca são postos em analógico pelo `adc_init` (que também roda
+em runtime). ADC1 e ADC2 ficam single-ended explícito (`DIFSEL` = 0): o `PA5` é INN18 e o `PA7` é INN3.
+
+**Donos dos pinos no VGT6** (quem configura e quando):
+
+| Pino | Dono | Configura | Quando |
+|---|---|---|---|
+| PA5, PB3, PB10, PC4 | INJ1–4 | `out_pins_hw_init` (GPIO LOW), depois `out_oc_hw_init` (AF1 do TIM2) se `EMS_OUT_HW_OC_INJ=1` | boot (Reset_Handler / openems_init); OC depois do `ECU_Hardware_Init` |
+| PE9, PE11, PE13, PE14 | IGN1–4 | idem, AF1 do TIM1 com `EMS_OUT_HW_OC_IGN=1` | idem |
+| PE15 | leitura do ARM (carrier) | entrada | firmware não lê hoje |
+| PA6, PA7 | FUEL_PRESS, KNOCK | `adc_init` (analógico) | boot e re-init |
+| PB10 (EWG) | — | `tim2_pwm_init` não pode rodar: `ewg_driver.cpp` barra `EMS_EWG_POPULATED` no VGT6 | — |
 
 **Nota (VBATT em PC3):** o canal era `EWG_POS`. Com o EWG diferido na placa de
 interface v1, `PC3` passou a VBATT com divisor externo 0–18 V → 0–3,3 V. Antes, VBATT

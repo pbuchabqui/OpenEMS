@@ -28,7 +28,7 @@ uint32_t tim5_count() noexcept;
 // Chamar após carregar page0 (tim5_ic_init corre antes da NVM).
 void tim5_ic_set_capture_polarity(bool ckp_falling, bool cmp_falling) noexcept;
 
-// TIM2_CH3 (PB10) — PWM EWG. INJ3 fica em PC10 (não em PB10); ver out_pins.h.
+// TIM2_CH3 (PB10) — PWM EWG, só no RGT6: no VGT6 o TIM2 e o PB10 são dos injetores (ver out_pins.h).
 void tim2_pwm_init(uint32_t freq_hz);
 void tim2_set_duty(uint16_t duty_pct_x10) noexcept;
 

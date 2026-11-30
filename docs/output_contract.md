@@ -8,7 +8,7 @@ derivar; confirme antes de citar. Cobertura de teste: **H** host (`make host-tes
 
 Pipeline: `engine_calc_step()` (2 ms, `engine/engine_calc.cpp`) -> `limp_gating_update()` (máscaras de
 corte) -> `ecu_sched_*` (fila de eventos TIM5) -> `out_pin_write()` (BSRR). Saídas ativas em nível alto;
-repouso = LOW (`hal/out_pins.h`). INJ/IGN: RGT6 PA15/PB3/PC10/PC11 e PC6-PC9; VGT6 PE0/2/4/6 e PE9/11/13/14.
+repouso = LOW (`hal/out_pins.h`). INJ/IGN: RGT6 PA15/PB3/PC10/PC11 e PC6-PC9; VGT6 PA5/PB3/PB10/PC4 e PE9/11/13/14.
 
 ## 1. Injetores (INJ1-4)
 

@@ -105,8 +105,8 @@ despachada por TIM5_CH3. Ordem de canais BSRR em `docs/hw/pinout.md`.
 
 ### 4a. Detecção De Knock (Detonação)
 
-- Sensor piezoelétrico knock conectado em PA5/ADC1_IN6.
-- Hardware: filtro passa-banda externo → PA5 → ADC1.
+- Sensor piezoelétrico knock no ADC1: PA5/INP19 no RGT6, PA7/INP7 no VGT6 (lá o PA5 é a INJ1).
+- Hardware: filtro passa-banda externo → pino de knock → ADC1.
 - Detecção: software via threshold ADC (STM32H562 não possui periférico COMP).
 - Amostragem: `knock_adc_update(raw)` chamado de `sample_fast_channels()` 12×/rev (acumulador `kFastSamplesPerRev`, não a cada dente CKP) durante janela ativa.
 - Threshold ADC: padrão 2048 (12-bit), range [256, 4000].
@@ -126,7 +126,7 @@ dois packages, conflitos WeAct e fiação. Código de referência: `ecu_sched.cp
 
 ```bash
 make firmware BOARD=rgt6   # default — WeAct LQFP64 (INJ/IGN em A/B/C)
-make firmware BOARD=vgt6   # LQFP100 (INJ/IGN/ETB em PE*, BSRR único)
+make firmware BOARD=vgt6   # LQFP100 (INJ PA5/PB3/PB10/PC4, IGN/ETB em PE*)
 # bins: /tmp/openems-build/bin/openems-{rgt6,vgt6}.bin
 ```
 
@@ -136,13 +136,13 @@ Resumo das diferenças (o RGT6 **não tem port E** → INJ/IGN/ETB redistribuíd
 |--------|--------------------|----------|
 | CKP / CMP | PA0 / PA1 (TIM5) | igual |
 | UART / USB / CAN / LED | PA9-10 / PA11-12 / PB8-9 / PB2 | igual |
-| INJ1–4 | PA15 / PB3 / PC10 / PC11 | PE0 / PE2 / PE4 / PE6 |
+| INJ1–4 | PA15 / PB3 / PC10 / PC11 | PA5 / PB3 / PB10 / PC4 (TIM2_CH1–4) |
 | IGN1–4 | PC6 / PC7 / PC8 / PC9 | PE9 / PE11 / PE13 / PE14 |
 | ETB PWM / DIR | PA6 (TIM3) / PA8 / PB4 | PE5 (TIM15) / PE7 / PE8 |
-| INJ/IGN drive | GPIO BSRR (A/B/C) | GPIO BSRR (só GPIOE) |
+| INJ/IGN drive | GPIO BSRR (A/B/C) | GPIO BSRR (A/B/C/E), ou comparador com `EMS_OUT_HW_OC_*` |
 
-ADC (comum aos dois): MAP PA3 · TPS PA4 · KNOCK PA5 · ETB_TPS1/2 PA2/PC5 · APP1/2
-PC0/PC2 · CLT PB0 · IAT PB1 · FUEL_P PC4 · OIL_P PC1 · EWG_POS PC3. WBO2 λ só via
+ADC: MAP PA3 · TPS PA4 · KNOCK PA5 (VGT6 PA7) · ETB_TPS1/2 PA2/PC5 · APP1/2
+PC0/PC2 · CLT PB0 · IAT PB1 · FUEL_P PC4 (VGT6 PA6) · OIL_P PC1 · EWG_POS PC3. WBO2 λ só via
 CAN (sem ADC O2). Tabela ADC completa (ADC1/2 + INP): `docs/hw/pinout.md`.
 
 **Trocar de placa:** gravar o binário correcto (`BOARD=…`); flash cruzado = pinos

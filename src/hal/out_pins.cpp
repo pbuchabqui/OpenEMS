@@ -26,23 +26,38 @@ void out_pins_hw_init() noexcept {
     for (volatile uint32_t d = 0u; d < 8u; ++d) {}
 
 #if EMS_BOARD_IS_VGT6
-    // VGT6: all INJ/IGN on GPIOE — push-pull LOW (active-high actuators).
-    RCC_AHB2ENR1 |= RCC_AHB2ENR1_GPIOEEN;
+    // VGT6: INJ PA5/PB3/PB10/PC4 (TIM2_CH1–4) · IGN PE9/11/13/14 (TIM1_CH1–4) — push-pull LOW
+    // (active-high actuators). O hal/out_oc.h troca para AF depois, se o interruptor estiver ligado.
+    RCC_AHB2ENR1 |= RCC_AHB2ENR1_GPIOAEN | RCC_AHB2ENR1_GPIOBEN | RCC_AHB2ENR1_GPIOCEN
+                  | RCC_AHB2ENR1_GPIOEEN;
     for (volatile uint32_t d = 0u; d < 8u; ++d) {}
-    // 8 canais INJ/IGN: push-pull, sem pull, LOW = desligado.
-    static const uint8_t pe_pins[] = {0U, 2U, 4U, 6U, 9U, 11U, 13U, 14U};
-    for (uint8_t i = 0U; i < (sizeof(pe_pins) / sizeof(pe_pins[0])); ++i) {
+    // ODR em LOW antes do MODER: o pino já nasce LOW quando vira saída. Escrita ÚNICA por porto
+    // (o mock de host só regista a última; o teste de cobertura VGT6 confere os bits).
+    GPIOA_BSRR = (1U << (5U + 16U));
+    GPIOB_BSRR = (1U << (3U + 16U)) | (1U << (10U + 16U));
+    GPIOC_BSRR = (1U << (4U + 16U));
+    GPIOE_BSRR = (1U << (9U + 16U)) | (1U << (11U + 16U)) | (1U << (13U + 16U)) | (1U << (14U + 16U));
+    // PA5: analógico no reset; PB3: JTDO (AF0) no reset — MODER de saída tira os dois.
+    GPIOA_OTYPER &= ~(1U << 5U);
+    GPIOA_PUPDR  = (GPIOA_PUPDR & ~(3U << (5U * 2U)));
+    GPIOA_MODER  = (GPIOA_MODER & ~(3U << (5U * 2U))) | (1U << (5U * 2U));
+    static const uint8_t pb_pins[] = {3U, 10U};
+    for (uint8_t i = 0U; i < 2U; ++i) {
+        const uint8_t pin = pb_pins[i];
+        GPIOB_OTYPER &= ~(1U << pin);
+        GPIOB_PUPDR  = (GPIOB_PUPDR & ~(3U << (pin * 2U)));
+        GPIOB_MODER  = (GPIOB_MODER & ~(3U << (pin * 2U))) | (1U << (pin * 2U));
+    }
+    GPIOC_OTYPER &= ~(1U << 4U);
+    GPIOC_PUPDR  = (GPIOC_PUPDR & ~(3U << (4U * 2U)));
+    GPIOC_MODER  = (GPIOC_MODER & ~(3U << (4U * 2U))) | (1U << (4U * 2U));
+    static const uint8_t pe_pins[] = {9U, 11U, 13U, 14U};
+    for (uint8_t i = 0U; i < 4U; ++i) {
         const uint8_t pin = pe_pins[i];
         GPIOE_OTYPER &= ~(1U << pin);
         GPIOE_PUPDR  = (GPIOE_PUPDR & ~(3U << (pin * 2U)));
         GPIOE_MODER  = (GPIOE_MODER & ~(3U << (pin * 2U))) | (1U << (pin * 2U));
     }
-    // Escrita ÚNICA e atómica: tudo ao estado seguro de uma vez. Não separar em
-    // duas escritas — além de deixar uma janela entre elas, o mock de host só
-    // regista a última e o teste de cobertura VGT6 deixaria de ver os canais.
-    GPIOE_BSRR = (1U << (0U + 16U)) | (1U << (2U + 16U)) | (1U << (4U + 16U))
-               | (1U << (6U + 16U)) | (1U << (9U + 16U)) | (1U << (11U + 16U))
-               | (1U << (13U + 16U)) | (1U << (14U + 16U));
 #else
     // RGT6: INJ PA15/PB3/PC10/PC11 · IGN PC6–9
     // PA15 after reset is often JTDI with pull-up → HIGH until here.

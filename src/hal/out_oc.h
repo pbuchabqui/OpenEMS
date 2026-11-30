@@ -50,10 +50,13 @@ struct OutOcMap {
 // Indexed by ECU_CH_*: [0]=INJ3 [1]=INJ4 [2]=INJ1 [3]=INJ2 [4]=IGN4 [5]=IGN3 [6]=IGN2 [7]=IGN1.
 // AFs: STM32H562VG/RG pin data (ST CubeMX database).
 #if EMS_BOARD_IS_VGT6
-// VGT6: IGN PE9/11/13/14 = TIM1_CH1–4 (AF1). PE15 in AF1 is TIM1_BKIN (the IGN4 pin
-// before) — never a channel. INJ PE0/2/4/6 have no timer and stay on BSRR.
+// VGT6: IGN PE9/11/13/14 = TIM1_CH1–4 (AF1); PE15 in AF1 is TIM1_BKIN (the IGN4 pin
+// before) — never a channel. INJ PA5/PB3/PB10/PC4 = TIM2_CH1–4 (AF1, 32-bit).
 inline constexpr OutOcMap kOutOcMap[8] = {
-    {kOcTimNone, 0U, 0U}, {kOcTimNone, 0U, 0U}, {kOcTimNone, 0U, 0U}, {kOcTimNone, 0U, 0U},
+    {kOcTim2, 3U, 1U},             // INJ3 PB10 TIM2_CH3
+    {kOcTim2, 4U, 1U},             // INJ4 PC4  TIM2_CH4
+    {kOcTim2, 1U, 1U},             // INJ1 PA5  TIM2_CH1
+    {kOcTim2, 2U, 1U},             // INJ2 PB3  TIM2_CH2
     {kOcTim1, 4U, 1U},             // IGN4 PE14 TIM1_CH4
     {kOcTim1, 3U, 1U},             // IGN3 PE13 TIM1_CH3
     {kOcTim1, 2U, 1U},             // IGN2 PE11 TIM1_CH2
@@ -62,6 +65,9 @@ inline constexpr OutOcMap kOutOcMap[8] = {
 static_assert(kOutBsrrPin[5] == 13U && kOutBsrrPin[6] == 11U && kOutBsrrPin[7] == 9U,
               "VGT6 TIM1 channels need IGN on PE9/PE11/PE13");
 static_assert(kOutBsrrPin[4] == 14U, "TIM1_CH4 = PE14 (PE15 in AF1 is TIM1_BKIN)");
+static_assert(kOutBsrrPort[2] == kOutPortA && kOutBsrrPin[2] == 5U && kOutBsrrPort[3] == kOutPortB &&
+              kOutBsrrPin[3] == 3U && kOutBsrrPort[0] == kOutPortB && kOutBsrrPin[0] == 10U &&
+              kOutBsrrPort[1] == kOutPortC && kOutBsrrPin[1] == 4U, "TIM2_CH1-4 = PA5/PB3/PB10/PC4");
 #else
 // RGT6: IGN PC6–PC9 = TIM8_CH1–4 (AF3); INJ1 PA15 = TIM2_CH1, INJ2 PB3 = TIM2_CH2 (AF1);
 // INJ3/INJ4 PC10/PC11 have no timer channel.

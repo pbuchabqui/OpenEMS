@@ -4,7 +4,7 @@
  * @file board_pinout.h
  * @brief Pinout at compile time: EMS_BOARD_VGT6 vs EMS_BOARD_RGT6 (default).
  *
- * VGT6 = STM32H562VGT6 LQFP100 (GPIOE: INJ/IGN/ETB)
+ * VGT6 = STM32H562VGT6 LQFP100 (INJ PA5/PB3/PB10/PC4 = TIM2, IGN PE9/11/13/14 = TIM1, ETB GPIOE)
  * RGT6 = STM32H562RGT6 LQFP64  (GPIOA/B/C: WeAct headers)
  *
  *   make firmware BOARD=rgt6   # default

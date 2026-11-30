@@ -175,7 +175,7 @@ void parse_byte(uint8_t b) noexcept {
         }
         if (b == static_cast<uint8_t>('m')) {
             // ADC bruto dos 8 canais primários (diagnóstico de bancada, só leitura), 16 bytes, 8 x u16 LE na ordem de
-            // AdcPrimaryChannel: MAP(PA3), MAF_V, TPS(PA4), KNOCK(PA5), APP1, APP2, ETB_TPS1, ETB_TPS2. Sem filtro,
+            // AdcPrimaryChannel: MAP(PA3), MAF_V, TPS(PA4), KNOCK(PA5 no RGT6, PA7 no VGT6), APP1, APP2, ETB_TPS1, ETB_TPS2. Sem filtro,
             // sem calibração e sem limitador: serve para separar "o pino chega" de "a conversão em % erra".
             for (uint8_t ch = 0u; ch < 8u; ++ch) {
                 const uint16_t raw = ems::hal::adc_primary_read(static_cast<ems::hal::AdcPrimaryChannel>(ch));

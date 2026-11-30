@@ -1,6 +1,6 @@
 # Placa de interface VGT6 — especificação do hardware adicional
 
-> **Status:** vigente · validado 2026-11-30 (IGN4 → PE14 e ARM → PE15 ainda não refletidos no KiCad; contra `src/hal/out_pins.h`, `src/hal/etb_driver.cpp`, `src/hal/etb_driver.h`, `src/hal/sd.cpp`, `src/drv/sensors.h`, `docs/hw/pinout.md` e as fichas do MAX9924, TPS2553, AP63205 e DRV8871)
+> **Status:** vigente · validado 2026-11-30 (mapa do output compare — INJ PA5/PB3/PB10/PC4, IGN4 PE14, ARM PE15, FUEL PA6, KNOCK PA7 — ainda não refletido no KiCad; contra `src/hal/out_pins.h`, `src/hal/etb_driver.cpp`, `src/hal/etb_driver.h`, `src/hal/sd.cpp`, `src/drv/sensors.h`, `docs/hw/pinout.md` e as fichas do MAX9924, TPS2553, AP63205 e DRV8871)
 
 Especificação de uma carrier que recebe a WeAct H562 VGT6 e coloca estágio de potência
 e condicionamento atrás dos GPIOs. O esquemático KiCad (5 folhas) está em `hardware/interface_vgt6/`; `tools/interface_netcheck.py` confere os pinos de P1/P2 contra `interface_vgt6_nets.md`. PCB de 4 camadas: L1 sinal e potência, L2 plano `PGND`/`SGND` com junção única, L3 potência, L4 sinal; `hardware/interface_vgt6/interface_vgt6.kicad_pcb` tem só o posicionamento inicial (sem roteamento). Substitui, para o escopo atual, os planos históricos de placa
@@ -41,7 +41,7 @@ e condicionamento atrás dos GPIOs. O esquemático KiCad (5 folhas) está em `ha
 
 Aterramento: PGND (injetores, bobinas, ETB, relés) separado de SGND (sensores, MCU), unidos em um ponto junto à entrada. Retorno de bobina e de ETB nunca passa pelo plano de sensores.
 
-### 2. Saídas INJ1–4 e IGN1–4 (PE0/2/4/6 e PE9/11/13/14)
+### 2. Saídas INJ1–4 e IGN1–4 (PA5/PB3/PB10/PC4 e PE9/11/13/14)
 
 Cadeia por canal: GPIO → buffer 5 V → R série → gate → carga.
 
@@ -83,11 +83,11 @@ Regra geral: sensor de 5 V ratiométrico → divisor 10 kΩ/20 kΩ (0,5–4,5 V 
 | ETB_TPS1 / ETB_TPS2 | PA2 / PC5 | divisor + RC | ≈ 500 Hz |
 | APP1 / APP2 | PC0 / PC2 | divisor + RC (conferir a curva do pedal) | ≈ 500 Hz |
 | CLT / IAT | PB0 / PB1 | pull-up de 2,49 kΩ para 3V3 (valor que o ROADMAP usa) + 100 nF | ≈ 100 Hz |
-| FUEL / OIL | PC4 / PC1 | divisor + RC, transdutor 0,5–4,5 V | ≈ 100 Hz |
+| FUEL / OIL | PA6 / PC1 | divisor + RC, transdutor 0,5–4,5 V | ≈ 100 Hz |
 | VBATT | PC3 | 100 kΩ / 22 kΩ (18 V → 3,25 V) + 100 nF | ≈ 100 Hz |
 
 O firmware converte `vbatt_raw_to_mv` com 18 V = fundo de escala (3,3 V); o divisor 100 k / 22 k lê ≈ 1,6 % abaixo (17,7 V em 18 V). Aceitável; calibrar se precisar.
-| KNOCK | PA5 | **DNP.** Piezo → capacitor de acoplamento → polarização em VDDA/2 → amplificador rail-to-rail (MCP6002 ou LMV358) → passa-baixa. `EMS_KNOCK_HW_PRESENT` fica 0 até o estágio ser montado e testado | — |
+| KNOCK | PA7 | **DNP.** Piezo → capacitor de acoplamento → polarização em VDDA/2 → amplificador rail-to-rail (MCP6002 ou LMV358) → passa-baixa. `EMS_KNOCK_HW_PRESENT` fica 0 até o estágio ser montado e testado | — |
 
 ⚠️ Divisor de 2/3 e a curva do sensor real mudam a escala que o firmware assume para FUEL/OIL e para as curvas de CLT/IAT. Caracterize o sensor e grave a escala pela página `0x0D` (`tools/ntc_gen.py`); o `docs/ROADMAP.md` (Fase 3) já descreve o caminho.
 
@@ -126,14 +126,15 @@ USB-C da WeAct fica como está. Quando houver potência na mesma bancada, isole 
 
 | Grupo | Pinos |
 |---|---|
-| INJ1–4 | PE0, PE2, PE4, PE6 |
+| INJ1–4 | PA5, PB3, PB10, PC4 (TIM2_CH1–4) |
 | IGN1–4 | PE9, PE11, PE13, PE14 |
 | ETB | PE5 (PWM), PE7, PE8 |
 | Relés | PE10 (bomba), PE12 (ventoinha) |
 | Entradas | PA0 CKP, PA1 CMP, PB5 flex, ADC (bloco 5) |
 | Comunicação | PB8/PB9 CAN, PA9/PA10 UART, PA11/PA12 USB |
 | VVT | PB6, PB7 |
-| Livres | PE3, PE15 (reserva para leitura do ARM), PB12–PB15 (SPI2), PD8–PD15, PB10 (EWG diferido) |
+| ARM | PE15 (leitura de `OE#`; firmware não usa hoje) |
+| Livres | PE0, PE2, PE3, PE4, PE6, PB12–PB15 (SPI2), PD8–PD15 |
 
 ## Esquemático e conferência
 
