@@ -63,6 +63,7 @@ Avanco em decimos de grau de ponta a ponta (tabela interpolada a 0,1°, correcoe
 
 ### 4. Scheduling De Injecao E Ignicao
 
+- **Branch `oc-modo-so-ign`:** so a ignicao por comparador; a injecao por BSRR (`EMS_OUT_HW_OC_IGN=1`, `EMS_OUT_HW_OC_INJ=0` por padrão; o `main` tem 1/1). O texto abaixo descreve o `main`; aqui vale o padrão desta nota, nos mesmos pinos.
 - Modulo principal: `src/engine/ecu_sched.cpp`.
 - Injecao **e** ignicao: mesmo dispatcher **TIM5_CH3** + fila ordenada de eventos absolutos.
   A borda física é feita pelo **comparador do timer da própria saída** (padrão OEM): IGN em TIM1

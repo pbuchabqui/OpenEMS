@@ -18,6 +18,8 @@ make firmware BOARD=vgt6   # LQFP100 (INJ PA5/PB3/PB10/PC4 no TIM2, IGN/ETB em P
 
 ## Prioridade de timer e pino
 
+> **Branch `oc-modo-so-ign`:** so a ignicao por comparador; a injecao por BSRR por padrão (`EMS_OUT_HW_OC_IGN=1`, `EMS_OUT_HW_OC_INJ=0`); o `main` tem 1/1. Os pinos são os mesmos nos dois.
+
 INJ e IGN têm prioridade de timer e de pino sobre todos os demais periféricos (decisão do usuário,
 2026-11-30): quando houver conflito, o outro periférico muda (ADC, EWG, VVT, SWO, leitura do ARM).
 Ficam fixos o CKP/CMP no TIM5 (`PA0`/`PA1`, base de tempo do motor), USB, SWD e CAN. As saídas podem

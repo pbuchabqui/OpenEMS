@@ -22,6 +22,7 @@
 #  define EMS_BOARD_NAME "RGT6"
 #endif
 
+// BRANCH oc-modo-so-ign: so a ignicao por comparador; a injecao por BSRR. O main tem 1/1.
 // INJ/IGN no comparador de saída do timer (padrão OEM; hal/out_oc.h, docs/output_compare_plan.md):
 // IGN em TIM1 (VGT6) / TIM8 (RGT6), INJ em TIM2. Padrão 1 por decisão do usuário (2026-11-30),
 // sem medição de bancada ainda. 0 = BSRR na ISR do TIM5, nos mesmos pinos (baseline do A/B).
@@ -30,7 +31,7 @@
 #  define EMS_OUT_HW_OC_IGN 1
 #endif
 #ifndef EMS_OUT_HW_OC_INJ
-#  define EMS_OUT_HW_OC_INJ 1
+#  define EMS_OUT_HW_OC_INJ 0
 #endif
 
 // Analog knock front-end is DNP on v1. Default 0: a floating PA5 would
