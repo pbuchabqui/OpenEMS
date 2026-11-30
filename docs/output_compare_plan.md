@@ -20,7 +20,6 @@ Consequências:
 - Pinos escolhidos pelo critério de segurança antes do de conveniência: sem pull-up no reset nos injetores sempre que houver alternativa (PA5 em vez de PA15). O TIM2_CH2 só existe em PA1 (CMP) e PB3, então a INJ2 fica no PB3.
 - Periféricos que perdem pino ou timer e passam a ter outro destino: KNOCK → PA7, FUEL_PRESS → PA6, EWG (diferido) fica sem o TIM2 e o PB10 (quando for montado, outro timer, a definir), SWO é perdido, a leitura do ARM vai para o PE15.
 - RGT6 (fora da carrier) é **exceção ao princípio**: INJ1/2 em PA15/PB3 no TIM2, INJ3/4 em BSRR, mapa sem mudança. Ter as 4 no TIM2 exigiria os canais 3 e 4 em pinos de ADC (não verificado no `RG.json`). Fica fora, a menos que o usuário peça.
-- Depois da aprovação: salvar o princípio como memória de projeto (na branch ele só existe nos docs, e sessões futuras no `main` não o veriam).
 
 ## Regras de construção
 - **Dois interruptores independentes:** `EMS_OUT_HW_OC_IGN` e `EMS_OUT_HW_OC_INJ` (padrão 0). Cada um escolhe, **nos mesmos pinos**, entre AF/compare e GPIO/BSRR para o seu grupo. IGN pode ir ao `main` sem INJ.
@@ -29,7 +28,7 @@ Consequências:
 - **Matriz de build em cada commit 1–4:** `firmware-vgt6` e `firmware-rgt6` com `WERROR=1`, `host-test WERROR=1` e `host-test-vgt6`, nas combinações IGN/INJ = 0/0, 1/0 e 1/1.
 
 ## Ordem de commits
-0. **Plano no repositório:** `docs/output_compare_plan.md` na branch `hw-oc-outputs`, com o conteúdo deste plano e a linha `> **Status:** historico · ...` (plano de branch, não descreve o firmware do `main`), passando no `make doc-check`. Antes: salvar o princípio "INJ/IGN têm prioridade de timer e pino" como memória de projeto. Consultar o advisor antes do primeiro edit.
+0. **Plano no repositório:** `docs/output_compare_plan.md` na branch `hw-oc-outputs`, com o conteúdo deste plano e a linha `> **Status:** historico · ...` (plano de branch, não descreve o firmware do `main`), passando no `make doc-check`.
 1. **`src/hal/out_oc.h`** (header-inline, generaliza o `coil_oc.h`), modelo de host e os dois interruptores.
    - Tabela por canal `ECU_CH_*` → `{timer, canal, AF, pino, 16/32 bits}` ou "sem timer".
    - Neste commit, no VGT6, a IGN4 (ainda em PE15) e as INJ1–4 (ainda em PE0/2/4/6) ficam "sem timer"; no RGT6, a IGN tem TIM8 em PC6–9 AF3, INJ1/2 têm TIM2 em PA15/PB3 AF1, INJ3/4 ficam sem timer.
@@ -60,7 +59,7 @@ Consequências:
    - A fila passa a ser ordenada por `key` (ts−100 µs no PREARM, ts no COMMIT). Por isso "manter o 1º SPARK" (`purge_ign_keep_active_spark`) e o teste de de-assert em fila (`end_active_outputs_on_time`) passam a escolher pelo menor **`timestamp`**, não pela posição na fila.
    - **Retaguarda pela verdade do pino:** `ecu_sched_watchdog_poll` (SysTick 1 ms) lê o IDR dos 8 canais. Saída em HIGH sem `g_dwell_arm_tick`/`g_inj_open_tick` em 2 polls seguidos → força LOW e soma em `orphan`. Os ticks de armamento não são marcados no PREARM.
    - `purge_ign_keep_active_spark`: "carregando" = `g_dwell_arm_tick` ou o pino em HIGH.
-   - Contadores por canal `armed`, `miss`, `skip` e `orphan`, mais o flag "OC ativo" por grupo (IGN/INJ), **acrescentados no fim** do payload do `'D'` (sem mudar o layout de 41 bytes do `'k'`, que o `tools/isr_diag.py` lê). No mesmo commit: o parser do dashboard/`isr_diag.py` que lê esses campos e o doc do comando. `dash-check` e `ini-check` precisam passar.
+   - Contadores por canal `armed`, `miss`, `skip` e `orphan`, mais o mapa de canais que estão de fato no comparador, num comando próprio `'o'` (129 bytes; `'l'` zera). O `'D'` (tamanho fixo no dashboard) e o `'k'` (41 bytes, lido pelo `tools/isr_diag.py`) não mudam. Leitura: `tools/isr_diag.py --oc`; doc: T7b2 do `docs/bench_test_manual.md`.
    - Testes: `test/test_out_oc.cpp`, registrado em `run_all.cpp` e `suite_registry.h` (o host usa as tabelas do RGT6: TIM8 para IGN; TIM2 para INJ1/2; INJ3/4 sem timer). Casos:
      - borda no tick exato, para IGN e INJ;
      - fallback por canal ocupado e por antecedência curta;
