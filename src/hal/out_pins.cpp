@@ -30,7 +30,7 @@ void out_pins_hw_init() noexcept {
     RCC_AHB2ENR1 |= RCC_AHB2ENR1_GPIOEEN;
     for (volatile uint32_t d = 0u; d < 8u; ++d) {}
     // 8 canais INJ/IGN: push-pull, sem pull, LOW = desligado.
-    static const uint8_t pe_pins[] = {0U, 2U, 4U, 6U, 9U, 11U, 13U, 15U};
+    static const uint8_t pe_pins[] = {0U, 2U, 4U, 6U, 9U, 11U, 13U, 14U};
     for (uint8_t i = 0U; i < (sizeof(pe_pins) / sizeof(pe_pins[0])); ++i) {
         const uint8_t pin = pe_pins[i];
         GPIOE_OTYPER &= ~(1U << pin);
@@ -42,7 +42,7 @@ void out_pins_hw_init() noexcept {
     // regista a última e o teste de cobertura VGT6 deixaria de ver os canais.
     GPIOE_BSRR = (1U << (0U + 16U)) | (1U << (2U + 16U)) | (1U << (4U + 16U))
                | (1U << (6U + 16U)) | (1U << (9U + 16U)) | (1U << (11U + 16U))
-               | (1U << (13U + 16U)) | (1U << (15U + 16U));
+               | (1U << (13U + 16U)) | (1U << (14U + 16U));
 #else
     // RGT6: INJ PA15/PB3/PC10/PC11 · IGN PC6–9
     // PA15 after reset is often JTDI with pull-up → HIGH until here.

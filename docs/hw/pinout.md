@@ -1,6 +1,6 @@
 # OpenEMS — Pinout (RGT6 / VGT6)
 
-> **Status:** vigente · validado 2026-11-17 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-30 (doc-check + conferência pontual contra o código)
 
 **Fonte de verdade do pinout.** Detalhe completo por pino dos dois packages
 suportados. O `README.md` mantém apenas o resumo das diferenças e aponta para
@@ -15,6 +15,13 @@ make firmware BOARD=rgt6   # default — WeAct LQFP64
 make firmware BOARD=vgt6   # LQFP100 GPIOE (INJ/IGN/ETB em PE*)
 # bins: /tmp/openems-build/bin/openems-rgt6.bin | openems-vgt6.bin
 ```
+
+## Prioridade de timer e pino
+
+INJ e IGN têm prioridade de timer e de pino sobre todos os demais periféricos (decisão do usuário,
+2026-11-30): quando houver conflito, o outro periférico muda (ADC, EWG, VVT, SWO, leitura do ARM).
+Ficam fixos o CKP/CMP no TIM5 (`PA0`/`PA1`, base de tempo do motor), USB, SWD e CAN. As saídas podem
+ir ao comparador do timer como nas ECUs OEM (`src/hal/out_oc.h`, `docs/output_compare_plan.md`).
 
 ## RGT6 vs VGT6 — diferença de pinout
 
@@ -47,7 +54,7 @@ DIR/PWM em **PE\*** (BSRR único, fiação limpa no LQFP100). No RGT6 esses pino
 | **IGN1** | **PC6** | **PE9** | Remap RGT6 |
 | **IGN2** | **PC7** | **PE11** | Remap RGT6 |
 | **IGN3** | **PC8** | **PE13** | Remap; ⚠️ vs SDMMC PC8 |
-| **IGN4** | **PC9** | **PE15** | Remap RGT6 |
+| **IGN4** | **PC9** | **PE14** | Remap RGT6; VGT6 no TIM1_CH4 (o PE15 em AF1 é TIM1_BKIN) |
 | **ETB PWM** | **PA6** TIM3_CH1 AF2 | **PE5** TIM15_CH1 AF4 | Timer e pino diferentes |
 | **ETB DIR open** | **PA8** | **PE7** | Remap RGT6 |
 | **ETB DIR close** | **PB4** | **PE8** | Remap RGT6 |
@@ -64,7 +71,7 @@ DIR/PWM em **PE\*** (BSRR único, fiação limpa no LQFP100). No RGT6 esses pino
 |--|------|------|
 | INJ/IGN | GPIO **BSRR** multi-porto (A/B/C) | GPIO **BSRR** só **GPIOE** |
 | ETB PWM | TIM3 @ PA6 | TIM15 @ PE5 |
-| TIM OC (TIM2/TIM8) | **Não usado** | **Não usado** (também BSRR) |
+| TIM OC | IGN TIM8_CH1–4 (PC6–9 AF3), INJ1/2 TIM2_CH1/2 (PA15/PB3 AF1) com `EMS_OUT_HW_OC_*=1`; INJ3/4 sem timer | IGN TIM1_CH1–4 (PE9/11/13/14 AF1) com `EMS_OUT_HW_OC_IGN=1` |
 
 ### Conflitos / limitações WeAct RGT6
 
@@ -114,7 +121,7 @@ DIR/PWM em **PE\*** (BSRR único, fiação limpa no LQFP100). No RGT6 esses pino
 | Funcao | Pino | Notas |
 |---|---|---|
 | INJ1–4 | **PE0 / PE2 / PE4 / PE6** | BSRR GPIOE |
-| IGN1–4 | **PE9 / PE11 / PE13 / PE15** | BSRR GPIOE |
+| IGN1–4 | **PE9 / PE11 / PE13 / PE14** | BSRR GPIOE, ou TIM1_CH1–4 AF1 com `EMS_OUT_HW_OC_IGN=1` |
 
 Ordem de canais BSRR = `ECU_CH_*`:
 `[INJ3, INJ4, INJ1, INJ2, IGN4, IGN3, IGN2, IGN1]`. Actuadores active-high;
@@ -166,7 +173,7 @@ INJ/IGN saem direto por GPIO; `PE14` e `PE3` (antigos INJEN/IGNEN) e o SPI2
 
 No VGT6 os relés ficam em `GPIOE` (`PE10`/`PE12`). ⚠️ **`PE1` não existe no STM32H562VGTx LQFP100**
 (pad 98 = VCAP) — ver `stm32h562_ref.md` §3.1. Restantes PE: INJ PE0/2/4/6,
-IGN PE9/11/13/15, ETB PE5/7/8. Partilhar o porto com INJ/IGN é seguro: o
+IGN PE9/11/13/14, ETB PE5/7/8; `PE15` lê o ARM da carrier. Partilhar o porto com INJ/IGN é seguro: o
 acionamento é por **BSRR**, set/reset atómico por bit, sem read-modify-write.
 
 > ⚠️ **O RGT6 mantém o conflito** — `PB12`/`PB13` continuam a colidir com o SPI2

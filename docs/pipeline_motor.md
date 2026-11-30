@@ -137,7 +137,7 @@ Resumo das diferenças (o RGT6 **não tem port E** → INJ/IGN/ETB redistribuíd
 | CKP / CMP | PA0 / PA1 (TIM5) | igual |
 | UART / USB / CAN / LED | PA9-10 / PA11-12 / PB8-9 / PB2 | igual |
 | INJ1–4 | PA15 / PB3 / PC10 / PC11 | PE0 / PE2 / PE4 / PE6 |
-| IGN1–4 | PC6 / PC7 / PC8 / PC9 | PE9 / PE11 / PE13 / PE15 |
+| IGN1–4 | PC6 / PC7 / PC8 / PC9 | PE9 / PE11 / PE13 / PE14 |
 | ETB PWM / DIR | PA6 (TIM3) / PA8 / PB4 | PE5 (TIM15) / PE7 / PE8 |
 | INJ/IGN drive | GPIO BSRR (A/B/C) | GPIO BSRR (só GPIOE) |
 

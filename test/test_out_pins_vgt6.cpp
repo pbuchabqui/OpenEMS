@@ -3,7 +3,7 @@
  * VGT6 INJ/IGN BSRR coverage — standalone host binary (make host-test-vgt6).
  *
  * The main host regression is compiled -DEMS_BOARD_RGT6, so out_pins.h's
- * compile-time VGT6 tables (INJ PE0/2/4/6, IGN PE9/11/13/15) never run there.
+ * compile-time VGT6 tables (INJ PE0/2/4/6, IGN PE9/11/13/14) never run there.
  * This binary is built -DEMS_BOARD_VGT6 to exercise the real VGT6 branch of
  * out_pin_write / out_pins_hw_init, mirroring test_out_pins_bsrr_rgt6.
  */
@@ -14,6 +14,7 @@
 
 #include "engine/ecu_sched.h"  // ECU_CH_* (header-only #defines)
 #include "hal/out_pins.h"
+#include "hal/out_oc.h"
 
 namespace {
 
@@ -34,7 +35,7 @@ void check_channel(uint8_t channel, uint8_t pin, const char* inj_name,
 }
 
 void test_out_pins_bsrr_vgt6(void) {
-    section("out_pins: VGT6 BSRR polarity (INJ PE0/2/4/6, IGN PE9/11/13/15)");
+    section("out_pins: VGT6 BSRR polarity (INJ PE0/2/4/6, IGN PE9/11/13/14)");
     using namespace ems::hal;
 
     // INJ: ECU_CH → PE pin
@@ -53,20 +54,29 @@ void test_out_pins_bsrr_vgt6(void) {
                                      "IGN2 low → GPIOE reset PE11");
     check_channel(ECU_CH_IGN3, 13u, "IGN3 high → GPIOE set PE13",
                                      "IGN3 low → GPIOE reset PE13");
-    check_channel(ECU_CH_IGN4, 15u, "IGN4 high → GPIOE set PE15",
-                                     "IGN4 low → GPIOE reset PE15");
+    check_channel(ECU_CH_IGN4, 14u, "IGN4 high → GPIOE set PE14",
+                                     "IGN4 low → GPIOE reset PE14");
 
     // Safe-early: all 8 active-high outputs de-asserted (reset bits written),
     // and each configured as output (MODER low bits = 01).
     out_pins_test_reset_stubs();
     out_pins_hw_init();
     const uint32_t e = out_pins_test_bsrr_snapshot(kPortE);
-    const uint8_t pe_pins[8] = {0u, 2u, 4u, 6u, 9u, 11u, 13u, 15u};
+    const uint8_t pe_pins[8] = {0u, 2u, 4u, 6u, 9u, 11u, 13u, 14u};
     for (uint8_t i = 0u; i < 8u; ++i) {
         const uint8_t pin = pe_pins[i];
         char msg[48];
         std::snprintf(msg, sizeof(msg), "safe-early: PE%u reset", pin);
         CHECK_TRUE((e & (1u << (pin + 16u))) != 0u, msg);
+    }
+
+    // Output compare (hal/out_oc.h): IGN no TIM1_CH1-4 em AF1; o PE15 (TIM1_BKIN em AF1) não é saída.
+    CHECK_EQ(kOutOcMap[ECU_CH_IGN1].tim, kOcTim1, "out_oc VGT6: IGN1 no TIM1");
+    CHECK_EQ(kOutOcMap[ECU_CH_IGN1].ch, 1u, "out_oc VGT6: IGN1 = TIM1_CH1 (PE9)");
+    CHECK_EQ(kOutOcMap[ECU_CH_IGN4].ch, 4u, "out_oc VGT6: IGN4 = TIM1_CH4 (PE14)");
+    CHECK_EQ(kOutOcMap[ECU_CH_IGN4].af, 1u, "out_oc VGT6: IGN4 em AF1");
+    for (uint8_t ch = 0u; ch < 8u; ++ch) {
+        CHECK_TRUE(!(kOutBsrrPort[ch] == kOutPortE && kOutBsrrPin[ch] == 15u), "out_oc VGT6: nenhuma saída no PE15");
     }
 }
 

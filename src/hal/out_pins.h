@@ -27,14 +27,14 @@ enum : uint8_t { kOutPortA = 0U, kOutPortB = 1U, kOutPortC = 2U, kOutPortE = 3U 
 inline constexpr uint8_t kOutChToPinIdx[8] = {2U, 3U, 0U, 1U, 7U, 6U, 5U, 4U};
 
 #if EMS_BOARD_IS_VGT6
-// VGT6: INJ PE0/2/4/6 · IGN PE9/11/13/15 — ordered by ECU_CH_*
+// VGT6: INJ PE0/2/4/6 · IGN PE9/11/13/14 (TIM1_CH1-4; IGN4 saiu do PE15 = TIM1_BKIN) — ordered by ECU_CH_*
 inline constexpr uint8_t kOutBsrrPort[8] = {
     kOutPortE, kOutPortE, kOutPortE, kOutPortE,
     kOutPortE, kOutPortE, kOutPortE, kOutPortE
 };
 inline constexpr uint8_t kOutBsrrPin[8] = {
     4U, 6U, 0U, 2U,
-    15U, 13U, 11U, 9U
+    14U, 13U, 11U, 9U
 };
 #else
 // RGT6: INJ PA15/PB3/PC10/PC11 · IGN PC6–9 — ordered by ECU_CH_*
@@ -52,6 +52,7 @@ inline constexpr uint8_t kOutBsrrPin[8] = {
 #if EMS_BOARD_IS_VGT6
 static_assert(kOutBsrrPort[2] == kOutPortE && kOutBsrrPin[2] == 0U, "INJ1=PE0");
 static_assert(kOutBsrrPort[7] == kOutPortE && kOutBsrrPin[7] == 9U, "IGN1=PE9");
+static_assert(kOutBsrrPort[4] == kOutPortE && kOutBsrrPin[4] == 14U, "IGN4=PE14 (TIM1_CH4); PE15 em AF1 e TIM1_BKIN");
 #else
 static_assert(kOutBsrrPort[2] == kOutPortA && kOutBsrrPin[2] == 15U, "INJ1=PA15");
 static_assert(kOutBsrrPort[3] == kOutPortB && kOutBsrrPin[3] == 3U, "INJ2=PB3");

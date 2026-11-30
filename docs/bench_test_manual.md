@@ -94,7 +94,7 @@ TIM5_CH3. Repouso = LOW.
 | PE9 | IGN1 | ← GPIO 32 | scope |
 | PE11 | IGN2 | ← GPIO 33 | scope |
 | PE13 | IGN3 | — | sem entrada livre no ESP32: use o osciloscópio |
-| PE15 | IGN4 | — | sem entrada livre no ESP32: use o osciloscópio |
+| PE14 | IGN4 | — | sem entrada livre no ESP32: use o osciloscópio |
 | PE0 | INJ1 | ← GPIO 27 | scope |
 | PE2 | INJ2 | ← GPIO 14 | scope |
 | PE4 | INJ3 | ← GPIO 12 | scope |
@@ -239,7 +239,7 @@ exatamente 57 dentes entre gaps.
    em 10,0° APMS, sem correções nem knock (`src/engine/ign_calc.cpp:76`).
 2. Gerador a 1000, 3000 e 6000 RPM, com sincronismo `FULL` e `seq`.
 3. Osciloscópio: CH1 = CKP (PA0), CH2 = CMP (PA1), CH3 = IGN1 (PE9),
-   CH4 = IGN3 (PE13). Repita com IGN2 (PE11) e IGN4 (PE15).
+   CH4 = IGN3 (PE13). Repita com IGN2 (PE11) e IGN4 (PE14).
 
 A faísca é a **borda de descida** da saída IGN (fim do dwell). Com offset 0, a
 faísca de cada cilindro cai em `PMS − avanço` (`src/engine/ecu_sched_angle.cpp:113`).
@@ -408,9 +408,9 @@ nem injetores (`CLAUDE.md`): as saídas são só GPIO, nada energizado.
 
 - **Estimulador `tools/stm32_bench` (já na bancada).** O scope dele carimba CKP/CMP com o instante exato do compare do TIM5
   e IGN/INJ por EXTI, tudo na mesma base de 1 MHz (1 µs de resolução: ±0,5 µs = 0,025° a 8500 rpm). Mede IGN1–4 e INJ1–4.
-  Ligações da seção 3 (PE9/11/13/15 → PC0..PC3 do gerador). O jitter do EXTI não está medido: faça a calibração abaixo antes.
+  Ligações da seção 3 (PE9/11/13/14 → PC0..PC3 do gerador). O jitter do EXTI não está medido: faça a calibração abaixo antes.
 - **Analisador lógico externo** de 8 canais, ≥ 50 MS/s, captura contínua em disco, limiar 1,65 V, GND curto comum. Canais:
-  CH0 = CKP (PA0), CH1–CH4 = IGN1–IGN4 (PE9, PE11, PE13, PE15). Exporte as bordas no mesmo formato de linha do scope
+  CH0 = CKP (PA0), CH1–CH4 = IGN1–IGN4 (PE9, PE11, PE13, PE14). Exporte as bordas no mesmo formato de linha do scope
   (`<t µs> µs  CH<n> <NOME> RISE|FALL`) para usar o mesmo script. Use esta opção se a calibração abaixo der jitter > 3 µs.
 
 Pinos do `BOARD=vgt6` (`src/hal/out_pins.h`, seção 3).
