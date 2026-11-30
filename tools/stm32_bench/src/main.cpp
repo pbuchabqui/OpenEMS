@@ -9,7 +9,7 @@
  * Plataforma : STM32H562RGT6, core STM32duino (PlatformIO, framework arduino)
  * Resolução  : 1 µs — TIM5 de 32 bits é a base de tempo de tudo (gerador e scope)
  *
- * ── Ligações (STM32 gerador ↔ ECU sob teste, mapa BOARD=vgt6 de out_pins.h) ──
+ * ── Ligações (STM32 gerador ↔ ECU sob teste, mapa BOARD=vgt6 de out_pins.h; INJ/IGN no mapa do output compare, docs/output_compare_plan.md) ──
  *
  *   Gerador   ECU       Função
  *   ────────  ────────  ────────────────────────────────────────────
@@ -21,16 +21,16 @@
  *   PA7   →   PB1       IAT  (TIM3_CH2 PWM + RC)
  *   PB0   →   PC0       APP1 (TIM3_CH3 PWM + RC)
  *   PB1   →   PC1       OIL  (TIM3_CH4 PWM + RC)
- *   PB6   →   PC4       FUEL (TIM4_CH1 PWM + RC)
+ *   PB6   →   PA6       FUEL (TIM4_CH1 PWM + RC)  — no VGT6 o PC4 é a INJ4: nunca ligar o PB6 lá
  *   PB7   →   PA2       ETB TPS1 (TIM4_CH2 PWM + RC)
  *   PB8   →   PC5       ETB TPS2, invertido (TIM4_CH3 PWM + RC)
- *   PC0   ←   PE9       IGN1        PC4   ←   PE0        INJ1
- *   PC1   ←   PE11      IGN2        PC5   ←   PE2        INJ2
- *   PC2   ←   PE13      IGN3        PB12  ←   PE4        INJ3
- *   PC3   ←   PE15      IGN4        PB13  ←   PE6        INJ4
+ *   PC0   ←   PE9       IGN1        PC4   ←   PA5        INJ1
+ *   PC1   ←   PE11      IGN2        PC5   ←   PB3        INJ2
+ *   PC2   ←   PE13      IGN3        PB12  ←   PB10       INJ3
+ *   PC3   ←   PE14      IGN4        PB13  ←   PC4        INJ4
  *   GND   —   GND       OBRIGATÓRIO
  *
- *   Se a ECU sob teste for BOARD=rgt6: INJ PA15/PB3/PC10/PC11, IGN PC6-PC9.
+ *   Se a ECU sob teste for BOARD=rgt6: INJ PA15/PB3/PC10/PC11, IGN PC6-PC9; FUEL em PC4.
  *   Entradas do scope usam EXTI (um número de pino por linha: 0-5, 12, 13).
  *   Pinos, AF e DAC: docs do datasheet em docs/alternatefunctions2.pdf.
  *
@@ -159,11 +159,11 @@ static ChanDef kChan[] = {
     { PC0,  "IGN1", "PE9",  "PC0",  true  },   // CH0 — IGN1 (cyl 1)
     { PC1,  "IGN2", "PE11", "PC1",  true  },   // CH1 — IGN2 (cyl 2)
     { PC2,  "IGN3", "PE13", "PC2",  true  },   // CH2 — IGN3 (cyl 3)
-    { PC3,  "IGN4", "PE15", "PC3",  true  },   // CH3 — IGN4 (cyl 4)
-    { PC4,  "INJ1", "PE0",  "PC4",  true  },   // CH4 — INJ1 (cyl 1)
-    { PC5,  "INJ2", "PE2",  "PC5",  true  },   // CH5 — INJ2 (cyl 2)
-    { PB12, "INJ3", "PE4",  "PB12", true  },   // CH6 — INJ3 (cyl 3)
-    { PB13, "INJ4", "PE6",  "PB13", true  },   // CH7 — INJ4 (cyl 4)
+    { PC3,  "IGN4", "PE14", "PC3",  true  },   // CH3 — IGN4 (cyl 4)
+    { PC4,  "INJ1", "PA5",  "PC4",  true  },   // CH4 — INJ1 (cyl 1)
+    { PC5,  "INJ2", "PB3",  "PC5",  true  },   // CH5 — INJ2 (cyl 2)
+    { PB12, "INJ3", "PB10", "PB12", true  },   // CH6 — INJ3 (cyl 3)
+    { PB13, "INJ4", "PC4",  "PB13", true  },   // CH7 — INJ4 (cyl 4)
     { kVirtual, "CKP", "PA0", "-",  true  },   // CH8 — virtual, da ISR do gerador
     { kVirtual, "CMP", "PA1", "-",  true  },   // CH9 — virtual, da ISR do gerador
 };
