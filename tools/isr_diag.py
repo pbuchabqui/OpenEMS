@@ -8,6 +8,7 @@ Uso (placa em /dev/ttyACM0, só leitura; nenhum comando mexe em saída ou calibr
     python3 -I tools/isr_diag.py --watch 2          # lê a cada 2 s até Ctrl+C
     python3 -I tools/isr_diag.py --port /dev/ttyACM1
     python3 -I tools/isr_diag.py --cs [--elf openems-vgt6.elf]   # tempo mascarado pelas seções críticas ('p')
+    python3 -I tools/isr_diag.py --oc               # INJ/IGN por output compare ('o'): armed/miss/skip/orphan
 
 --cs exige firmware compilado com `make firmware-vgt6 EXTRA_CFLAGS=-DEMS_CS_PROF=1`; --elf resolve o endereço do
 pior guard com arm-none-eabi-addr2line. Unidade do --cs: ciclos do DWT a 250 MHz (4 ns).
@@ -84,6 +85,29 @@ def read_p(fd):
     return b[0], [struct.unpack("<3I", b[1 + 12 * i:13 + 12 * i]) for i in range(2)]
 
 
+# Ordem ECU_CH_* (src/engine/ecu_sched.h).
+OC_CH_NAMES = ("INJ3", "INJ4", "INJ1", "INJ2", "IGN4", "IGN3", "IGN2", "IGN1")
+
+
+def read_o(fd):
+    b = command(fd, b"o", 129)
+    if len(b) < 129:
+        raise SystemExit("resposta curta do 'o': %d bytes (firmware sem o comando?)" % len(b))
+    groups = [struct.unpack("<8I", b[1 + 32 * g:33 + 32 * g]) for g in range(4)]
+    return b[0], groups
+
+
+def show_oc(mask, groups):
+    # Uma corrida de A/B só vale se o canal estiver no comparador (mask) e armed subir com skip/armed pequeno;
+    # senão a imagem rodou BSRR sem avisar (docs/output_compare_plan.md).
+    armed, miss, skip, orphan = groups
+    for ch, name in enumerate(OC_CH_NAMES):
+        on = (mask >> ch) & 1
+        ratio = ("%.4f" % (skip[ch] / armed[ch])) if armed[ch] else "n/d"
+        print("%-4s %-9s armed=%-10d miss=%-6d skip=%-8d orphan=%-4d skip/armed=%s" %
+              (name, "HW" if on else "BSRR", armed[ch], miss[ch], skip[ch], orphan[ch], ratio))
+
+
 def resolve_pc(elf, pc):
     if not elf or pc == 0:
         return ""
@@ -132,6 +156,7 @@ def main():
     ap.add_argument("--port", default="/dev/ttyACM0")
     ap.add_argument("--reset", action="store_true", help="zera os máximos ('l') antes de ler")
     ap.add_argument("--cs", action="store_true", help="lê o perfil das seções críticas ('p') em vez da ISR do CKP")
+    ap.add_argument("--oc", action="store_true", help="lê os contadores do output compare ('o')")
     ap.add_argument("--elf", help="ELF do firmware gravado, para resolver o endereço do pior guard do --cs")
     ap.add_argument("--watch", type=float, metavar="S", help="repete a leitura a cada S segundos")
     args = ap.parse_args()
@@ -146,6 +171,8 @@ def main():
         while True:
             if args.cs:
                 show_cs(*read_p(fd), args.elf)
+            elif args.oc:
+                show_oc(*read_o(fd))
             else:
                 show(read_k(fd))
             if args.watch is None:

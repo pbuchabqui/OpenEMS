@@ -388,6 +388,23 @@ int main()
         check_seq("6500 rpm", run_and_print("6500 rpm", base(6500), 0.8, false), l65);
     }
 
+    // ── INJ/IGN por output compare (padrão OEM) contra BSRR, com a ISR do CKP lenta (20 us, ordem
+    // do gap medido no T7b): no BSRR a borda que vence durante a ISR espera; no comparador ela sai
+    // no tick. O número do BSRR é só referência (não é critério).
+    {
+        Config c = base(7000);
+        c.isr_ckp_total_us = 20.0;
+        c.cmd.advance_deg = 11.7;   // faísca 0,3° (~7 us) depois de um dente: cai dentro da ISR
+        const Metrics mb = run_and_print("7000 rpm ISR 20us BSRR", c, 0.8, false);
+        c.hw_oc = true;
+        const Metrics mo = run_and_print("7000 rpm ISR 20us OC", c, 0.8, false);
+        Limits lo;
+        lo.spark = 0.05;
+        check_seq("ISR 20us OC", mo, lo);
+        // O modelo tem de mostrar o ganho (senão o cenário não exercita a colisão): OC − BSRR ≤ −0,2°.
+        check("ISR 20us OC", "OC - BSRR spark max (deg)", mo.spark_err_max - mb.spark_err_max, -0.2);
+    }
+
     // ── EOI far from TDC + long PW: the pulse crosses the 720° cycle origin
     {
         Config c = base(3000);

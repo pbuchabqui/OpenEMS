@@ -1,6 +1,6 @@
 # Pipeline de controle do motor
 
-> **Status:** vigente · validado 2026-11-25 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-30 (doc-check + conferência pontual contra o código)
 
 ## Pipeline De Controle Do Motor
 
@@ -79,6 +79,11 @@ Premissa de projeto:
   O OC toggle/PWM sincronizado não é usado em INJ/IGN. Não há bit-bang em espera.
   Jitter e erro angular nos pinos IGN: `docs/bench_test_manual.md` T7d (medida em
   bancada ainda não feita); não há teste equivalente para INJ.
+- Opcional, desligado no build padrão: `EMS_OUT_HW_OC_IGN` / `EMS_OUT_HW_OC_INJ` (`src/hal/out_oc.h`)
+  põem a saída no comparador do timer (TIM1/TIM8 nas bobinas, TIM2 nos injetores), como nas ECUs OEM.
+  O despachador TIM5_CH3 continua o mesmo: um PREARM 100 µs antes entrega a borda ao timer e o COMMIT
+  na borda confirma. Canal sem timer fica no BSRR. Plano e critério de integração:
+  `docs/output_compare_plan.md`.
 - A ISR arma o proximo evento e actualiza estado; a escrita GPIO só é permitida
   header-inline (`out_pin_write`), nunca lógica de fila noutro `.cpp`.
 - Janelas longas devem lidar com limite de contador por rearmamento/near-time, sem perder precisao perto do evento.

@@ -8,6 +8,7 @@
 #include "engine/quick_crank.h"
 #include "hal/board_pinout.h"
 #include "hal/out_pins.h"
+#include "hal/out_oc.h"
 #include "hal/critical_section.h"
 #if !defined(EMS_HOST_TEST)
 #include "hal/regs.h"
@@ -144,9 +145,16 @@ volatile uint32_t g_dbg_ign1_arm = 0U;  // arm_channel calls for IGN1
 
 // ── Absolute-timestamp event scheduler (TIM5_CH3 dispatcher) ────────────
 // Events are timestamped in the TIM5 32-bit domain (62.5 MHz = 16 ns/tick).
-// The next event's timestamp is loaded into TIM5_CCR3. When CNT matches,
-// TIM5 ISR fires, executes GPIO BSRR, and loads the next event.
-// No OC mode — pure compare + software GPIO.
+// The next event's key is loaded into TIM5_CCR3. When CNT matches, the TIM5
+// ISR fires, executes the head and loads the next event.
+//
+// Outputs on a hardware compare channel (hal/out_oc.h, OEM style) take two
+// phases per edge: PREARM, kOcPrearmTicks before the edge, hands the edge to
+// the channel ("set/clear on match" at the exact tick); COMMIT at the edge
+// forces the same level and does the bookkeeping. The pin therefore moves on
+// the hardware tick, not after ISR latency; a missed or skipped arm degrades
+// to the software timing of COMMIT. Channels without a timer (or with the
+// switch off) are a single NORMAL event: GPIO BSRR at the edge, as before.
 
 // Must hold a full tooth burst under multi-spark presync (wasted: 4 coils ×
 // (1 primary + up to 3 extra) × 2 actions ≈ 32) plus concurrent inj edges.
@@ -155,12 +163,30 @@ volatile uint32_t g_dbg_ign1_arm = 0U;  // arm_channel calls for IGN1
 static_assert(EVT_QUEUE_SIZE >= ECU_ANGLE_TABLE_SIZE,
               "event queue must cover a full angle-table tooth burst");
 
+enum : uint8_t {
+    kEvtNormal   = 0U,   // GPIO at `key` (= timestamp)
+    kEvtPrearm   = 1U,   // load the compare channel for `timestamp`
+    kEvtCommit   = 2U,   // force level at `timestamp` (no HW arm)
+    kEvtCommitHw = 3U,   // force level at `timestamp` (HW armed)
+};
+
+// 100 µs: ≫ TIM5 ISR latency (≤ ~21 µs measured on the gap), ≪ the 16-bit
+// compare window (1.05 ms). An injector pulse shorter than this finds its
+// channel still busy at the OFF prearm and falls back to software (counted
+// in skip): expected, not a fault.
+static constexpr uint32_t kOcPrearmTicks = ECU_SCHED_US_TO_TICKS(100U);
+static constexpr int32_t kOcMinLeadTicks = 125;            // 2 µs: compare write lands first
+static constexpr int32_t kOcMax16LeadTicks = 0xFFFF - 256;  // 16-bit compare: stay inside one wrap
+static_assert(static_cast<int32_t>(kOcPrearmTicks) < kOcMax16LeadTicks,
+              "prearm lead must fit the 16-bit compare window");
+
 struct SchedEvent {
-    uint32_t timestamp;   // TIM5 absolute tick
+    uint32_t key;         // TIM5 tick the dispatcher acts at (queue order)
+    uint32_t timestamp;   // TIM5 tick of the output edge
     uint8_t  channel;     // ECU_CH_INJ1..IGN4
     uint8_t  high;        // 1=ON/DWELL, 0=OFF/SPARK
     uint8_t  valid;
-    uint8_t  _pad;
+    uint8_t  phase;       // kEvt*
 };
 
 static SchedEvent g_evt_queue[EVT_QUEUE_SIZE];
@@ -169,6 +195,18 @@ static volatile uint8_t g_evt_armed = 0U;  // 1 if CCR3 is loaded with next even
 volatile uint32_t g_dbg_evt_dispatched = 0U;
 volatile uint32_t g_dbg_evt_inserted = 0U;
 volatile uint32_t g_dbg_evt_overflow = 0U;
+
+// Compare channel in use, per ECU_CH_*: armed for g_oc_ts[ch] until its COMMIT,
+// a force on that channel, or a release (evt_release_hw).
+static volatile uint8_t  g_oc_busy[8] = {};
+static volatile uint32_t g_oc_ts[8] = {};
+// Diagnostics (protocol 'o'): edges handed to the compare, armed edges the pin
+// did not take, PREARMs that fell back to software, HIGH pins with no arm.
+volatile uint32_t g_oc_armed[8] = {};
+volatile uint32_t g_oc_miss[8] = {};
+volatile uint32_t g_oc_skip[8] = {};
+volatile uint32_t g_oc_orphan[8] = {};
+static uint8_t g_oc_orphan_seen[8] = {};
 
 // Timestamp capture ring for angle measurement (INJ1 ON/OFF)
 #define TS_RING_SIZE 32U
@@ -180,13 +218,61 @@ volatile uint8_t g_ts_ring_idx = 0U;
 volatile uint32_t g_last_gap_ts = 0U;
 
 // GPIO BSRR: tables + inline write in hal/out_pins.h (hot path, no LTO required).
+// A channel on its compare also gets the timer forced to the same level: in AF
+// mode that is what moves the pin (and it cancels any pending match); the BSRR
+// write only touches ODR there.
 static inline void gpio_set_pin(uint8_t channel, uint8_t high) {
     ems::hal::out_pin_write(channel, high);
+    if (ems::hal::out_oc_on(channel)) {
+        ems::hal::out_oc_force(channel, high);
+        g_oc_busy[channel] = 0U;
+    }
 }
 
 static inline void pin_transition(uint8_t idx, uint8_t high, uint8_t is_safe_state = 0U);
 static inline uint8_t channel_pin_idx(uint8_t ch) {
     return (ch < 8U) ? k_ch_to_pin_idx[ch] : 0xFFU;
+}
+
+// 1 if `e` is the edge currently armed on its compare channel.
+static inline bool evt_is_hw_armed(const SchedEvent& e) {
+    return e.phase == kEvtCommitHw && e.channel < 8U &&
+           g_oc_busy[e.channel] != 0U && g_oc_ts[e.channel] == e.timestamp;
+}
+
+// A queued edge is leaving the queue without its COMMIT. Only the edge armed
+// on the compare touches the pin, and never towards HIGH:
+//   - match already happened (pin at target, or the tick is ≥ 2 past — the
+//     offset is ±1 tick) → record the transition the hardware made;
+//   - not yet, and it is an assert (ON/DWELL) → force LOW (no charge without
+//     its COMMIT);
+//   - not yet, and it is a de-assert (OFF/SPARK) → force LOW (safe paths only:
+//     callers that keep a charging coil never remove its armed de-assert).
+static void evt_release_hw(const SchedEvent& e)
+{
+    if (!evt_is_hw_armed(e)) { return; }
+    const uint8_t ch = static_cast<uint8_t>(e.channel & 7U);   // < 8 (evt_is_hw_armed); o mask cala o -Warray-bounds
+    const bool matched = (ems::hal::out_oc_pin_level(ch) == e.high) ||
+                         ((int32_t)(TIM5_CNT - e.timestamp) >= 2);
+    g_oc_busy[ch] = 0U;
+    const uint8_t idx = channel_pin_idx(ch);
+    if (matched) {
+        if (idx != 0xFFU) { pin_transition(idx, e.high, 1U); }
+        return;
+    }
+    ems::hal::out_oc_force(ch, 0U);
+    ems::hal::out_pin_write(ch, 0U);
+}
+
+// Remove queue slot i (no execution). Caller holds the critical section.
+static void evt_remove_at(uint8_t i)
+{
+    if (i >= g_evt_count) { return; }
+    evt_release_hw(g_evt_queue[i]);
+    for (uint8_t k = i; k + 1U < g_evt_count; ++k) {
+        g_evt_queue[k] = g_evt_queue[k + 1U];
+    }
+    --g_evt_count;
 }
 
 // Drop one high=1 (ON/DWELL) event to make room for a de-assert (OFF/SPARK).
@@ -203,32 +289,29 @@ static uint8_t evt_drop_one_assert(uint8_t prefer_channel)
         if (drop < 0) { drop = (int8_t)i; }
     }
     if (drop < 0) { return 0U; }
-    for (uint8_t i = (uint8_t)drop; i + 1U < g_evt_count; ++i) {
-        g_evt_queue[i] = g_evt_queue[i + 1U];
-    }
-    --g_evt_count;
+    evt_remove_at(static_cast<uint8_t>(drop));
     return 1U;
 }
 
 static void rearm_head(void);
 
-// Insert event in sorted order (by timestamp). Called from tooth ISR.
+// Sorted insert by key; returns the position, or 0xFF if dropped.
 // Overflow policy: never silently drop OFF/SPARK — drop an ON/DWELL first so
 // an open injector/coil can still be closed. Drop new ON/DWELL if still full.
-static void evt_insert(uint32_t ts, uint8_t channel, uint8_t high) {
+static uint8_t evt_insert_sorted(uint32_t key, uint32_t ts, uint8_t channel,
+                                 uint8_t high, uint8_t phase) {
     if (g_evt_count >= EVT_QUEUE_SIZE) {
         ++g_dbg_evt_overflow;
         if (high == 0U) {
-            if (evt_drop_one_assert(channel) == 0U) { return; }
+            if (evt_drop_one_assert(channel) == 0U) { return 0xFFU; }
         } else {
-            return;  // prefer keeping de-asserts already queued
+            return 0xFFU;  // prefer keeping de-asserts already queued
         }
     }
-    ++g_dbg_evt_inserted;
     // Find insertion point (linear search, queue is small)
     uint8_t pos = g_evt_count;
     for (uint8_t i = 0; i < g_evt_count; ++i) {
-        if ((int32_t)(ts - g_evt_queue[i].timestamp) < 0) {
+        if ((int32_t)(key - g_evt_queue[i].key) < 0) {
             pos = i;
             break;
         }
@@ -237,23 +320,83 @@ static void evt_insert(uint32_t ts, uint8_t channel, uint8_t high) {
     for (uint8_t i = g_evt_count; i > pos; --i) {
         g_evt_queue[i] = g_evt_queue[i - 1U];
     }
+    g_evt_queue[pos].key = key;
     g_evt_queue[pos].timestamp = ts;
     g_evt_queue[pos].channel = channel;
     g_evt_queue[pos].high = high;
     g_evt_queue[pos].valid = 1U;
+    g_evt_queue[pos].phase = phase;
     ++g_evt_count;
+    return pos;
+}
 
+// Insert an output edge at TIM5 tick `ts`. Called from tooth ISR.
+static void evt_insert(uint32_t ts, uint8_t channel, uint8_t high) {
+    const bool hw = ems::hal::out_oc_on(channel);
+    const uint8_t pos = hw
+        ? evt_insert_sorted(ts - kOcPrearmTicks, ts, channel, high, kEvtPrearm)
+        : evt_insert_sorted(ts, ts, channel, high, kEvtNormal);
+    if (pos == 0xFFU) { return; }
+    ++g_dbg_evt_inserted;
     if (pos == 0U) { rearm_head(); }
+}
+
+static inline void evt_pop_head(void) {
+    --g_evt_count;
+    for (uint8_t i = 0; i < g_evt_count; ++i) {
+        g_evt_queue[i] = g_evt_queue[i + 1U];
+    }
+}
+
+// PREARM: hand the edge to the channel's compare when it is free and the edge
+// is inside the lead window, then queue the COMMIT at the edge itself.
+static void evt_prearm_head(void) {
+    const SchedEvent e = g_evt_queue[0];
+    evt_pop_head();
+    const uint8_t ch = e.channel;
+    uint8_t phase = kEvtCommit;
+    if (ems::hal::out_oc_on(ch) && g_oc_busy[ch] == 0U) {
+        ems::hal::CriticalSectionGuard guard;  // lead check + compare write back to back
+        const int32_t lead = (int32_t)(e.timestamp - TIM5_CNT);
+        const bool fits = ems::hal::out_oc_is_32bit(ch) || lead < kOcMax16LeadTicks;
+        if (lead >= kOcMinLeadTicks && fits) {
+            ems::hal::out_oc_arm(ch, e.high, e.timestamp);
+            g_oc_busy[ch] = 1U;
+            g_oc_ts[ch] = e.timestamp;
+            ++g_oc_armed[ch];
+            phase = kEvtCommitHw;
+        }
+    }
+    if (phase == kEvtCommit && ch < 8U) { ++g_oc_skip[ch]; }
+    // Same slot just freed by the pop: cannot overflow.
+    (void)evt_insert_sorted(e.timestamp, e.timestamp, ch, e.high, phase);
 }
 
 // Fire queue head: BSRR + optional ts_ring + pin metrics + dequeue.
 // capture_ts: path-1 (due) only — path-2 (already late) keeps prior work set (no ts_ring).
 static inline void evt_execute_head(uint32_t now, uint8_t capture_ts) {
-    const SchedEvent& e = g_evt_queue[0];
+    if (g_evt_queue[0].phase == kEvtPrearm) {
+        evt_prearm_head();
+        return;
+    }
+    const SchedEvent e = g_evt_queue[0];
+    uint32_t edge_ts = now;
+    if (e.phase == kEvtCommitHw && evt_is_hw_armed(e)) {
+#if !defined(EMS_HOST_TEST)
+        // rearm_head runs heads ≤16 ticks early inline: never force (or sample the
+        // pin) before the compare tick. Bounded wait ≤ ~0.3 µs.
+        while ((int32_t)(TIM5_CNT - e.timestamp) < 2) {}
+#endif
+        if (ems::hal::out_oc_pin_level(e.channel) == e.high) {
+            edge_ts = e.timestamp;   // the pin moved on the compare tick
+        } else {
+            ++g_oc_miss[e.channel];  // COMMIT below lands it at software timing
+        }
+    }
     gpio_set_pin(e.channel, e.high);
     if (capture_ts != 0U && (e.channel == ECU_CH_INJ1 || e.channel == ECU_CH_IGN1)) {
         const uint8_t ri = g_ts_ring_idx;
-        g_ts_ring[ri].ts = now;
+        g_ts_ring[ri].ts = edge_ts;
         g_ts_ring[ri].high = e.high;
         g_ts_ring[ri].channel = e.channel;
         g_ts_ring_idx = (ri + 1U) & (TS_RING_SIZE - 1U);
@@ -263,10 +406,7 @@ static inline void evt_execute_head(uint32_t now, uint8_t capture_ts) {
         pin_transition(idx, e.high);
     }
     ++g_dbg_evt_dispatched;
-    --g_evt_count;
-    for (uint8_t i = 0; i < g_evt_count; ++i) {
-        g_evt_queue[i] = g_evt_queue[i + 1U];
-    }
+    evt_pop_head();
 }
 
 // Load CCR3 with the queue head — the ONLY place CCR3/CC3IF are written.
@@ -276,7 +416,7 @@ static inline void evt_execute_head(uint32_t now, uint8_t capture_ts) {
 // counter wraps (~68.7 s) — the whole schedule would freeze.
 static void rearm_head(void) {
     while (g_evt_count > 0U) {
-        const uint32_t next_ts = g_evt_queue[0].timestamp;
+        const uint32_t next_ts = g_evt_queue[0].key;
         if ((int32_t)(next_ts - TIM5_CNT) > 16) {  // >16 ticks (~0.25µs) in future
             TIM5_CCR3 = next_ts;
             TIM5_SR  = ~TIM_SR_CC3IF;  // rc_w0: só CC3IF é limpo
@@ -288,11 +428,12 @@ static void rearm_head(void) {
             // entre a escrita e a limpeza), e o evento ficaria parado até o wrap de ~68,7 s. Nesse caso o
             // evento é executado aqui. Um CC3IF eventualmente pendente só gera um despacho vazio (inofensivo).
             if ((int32_t)(next_ts - TIM5_CNT) > 0) { return; }
-            ++g_late_event_count;
+            if (g_evt_queue[0].phase != kEvtPrearm) { ++g_late_event_count; }
             evt_execute_head(TIM5_CNT, 0U);
             continue;
         }
-        ++g_late_event_count;
+        // A PREARM inside its lead window is on time — only the edge can be late.
+        if (g_evt_queue[0].phase != kEvtPrearm) { ++g_late_event_count; }
         evt_execute_head(TIM5_CNT, 0U);
     }
     TIM5_DIER &= ~TIM_DIER_CC3IE;
@@ -305,7 +446,7 @@ void ecu_sched_evt_dispatch(void) {
     // Process all events that are due (handles simultaneous events)
     while (g_evt_count > 0U) {
         const SchedEvent& e = g_evt_queue[0];
-        if ((int32_t)(e.timestamp - now) > 0) { break; }  // still in future
+        if ((int32_t)(e.key - now) > 0) { break; }  // still in future
         evt_execute_head(now, 1U);
     }
     rearm_head();
@@ -373,6 +514,7 @@ static void purge_events_for_cyl_mask(uint8_t mask, uint8_t is_ign)
             ? (is_ign != 0U ? k_ign_ch_to_bit[ch] : k_inj_ch_to_bit[ch])
             : 0U;
         if (bit != 0U && (mask & bit) != 0U) {
+            evt_release_hw(g_evt_queue[r]);  // safe path: forced LOW just below anyway
             continue;  // drop
         }
         if (w != r) { g_evt_queue[w] = g_evt_queue[r]; }
@@ -406,21 +548,41 @@ static uint8_t purge_ign_keep_active_spark(uint8_t mask)
     if (mask == 0U) { return 0U; }
     uint8_t keep_cyl = 0U;   // bobinas carregando
     for (uint8_t cyl = 0U; cyl < 4U; ++cyl) {
-        if ((mask & (1U << cyl)) != 0U && g_dwell_arm_tick[cyl] != 0U) {
+        if ((mask & (1U << cyl)) == 0U) { continue; }
+        // Com output compare, o hardware pode ter subido o pino antes do COMMIT marcar o arm.
+        const uint8_t ch = si::kIgnCh[cyl];
+        const bool pin_high = ems::hal::out_oc_on(ch) && ems::hal::out_oc_pin_level(ch) != 0U;
+        if (g_dwell_arm_tick[cyl] != 0U || pin_high) {
             keep_cyl = static_cast<uint8_t>(keep_cyl | (1U << cyl));
         }
     }
-    uint8_t kept = 0U;
+    // SPARK mantido por bobina carregando: o armado no comparador, se houver; senão o de menor
+    // timestamp (a fila é ordenada por key — PREARM fica 100 µs antes —, não pelo instante da borda).
+    uint8_t keep_slot[4] = {0xFFU, 0xFFU, 0xFFU, 0xFFU};
+    for (uint8_t r = 0U; r < g_evt_count; ++r) {
+        const SchedEvent& e = g_evt_queue[r];
+        const uint8_t bit = (e.channel < 8U) ? k_ign_ch_to_bit[e.channel] : 0U;
+        if (bit == 0U || (keep_cyl & bit) == 0U || e.high != 0U) { continue; }
+        uint8_t cyl = 0U;
+        while (cyl < 3U && (1U << cyl) != bit) { ++cyl; }
+        const uint8_t cur = keep_slot[cyl];
+        if (cur == 0xFFU || evt_is_hw_armed(e) ||
+            (!evt_is_hw_armed(g_evt_queue[cur]) &&
+             (int32_t)(e.timestamp - g_evt_queue[cur].timestamp) < 0)) {
+            keep_slot[cyl] = r;
+        }
+    }
     uint8_t w = 0U;
     for (uint8_t r = 0U; r < g_evt_count; ++r) {
         const uint8_t ch = g_evt_queue[r].channel;
         const uint8_t bit = (ch < 8U) ? k_ign_ch_to_bit[ch] : 0U;
         if (bit != 0U && (mask & bit) != 0U) {
-            const bool keep_this = ((keep_cyl & bit) != 0U) && ((kept & bit) == 0U) &&
-                                   (g_evt_queue[r].high == 0U);
-            if (keep_this) {
-                kept = static_cast<uint8_t>(kept | bit);
-            } else {
+            uint8_t cyl = 0U;
+            while (cyl < 3U && (1U << cyl) != bit) { ++cyl; }
+            if (keep_slot[cyl] != r) {
+                // Bobina carregando: só sai um evento não armado (o armado é o keep_slot), então
+                // o pino não é tocado. Bobina parada: forçada LOW logo abaixo.
+                evt_release_hw(g_evt_queue[r]);
                 continue;  // drop
             }
         }
@@ -572,7 +734,9 @@ static void end_active_outputs_on_time(void)
     forget_armed_targets();   // the next table re-arms what was dropped here
     uint8_t w = 0U;
     for (uint8_t r = 0U; r < g_evt_count; ++r) {
-        if (g_evt_queue[r].high != 0U) { continue; }
+        // Asserts saem (o armado no comparador: registra se já subiu, senão volta LOW);
+        // de-asserts ficam, inclusive o armado, que dispara no tick certo.
+        if (g_evt_queue[r].high != 0U) { evt_release_hw(g_evt_queue[r]); continue; }
         if (w != r) { g_evt_queue[w] = g_evt_queue[r]; }
         ++w;
     }
@@ -605,7 +769,8 @@ static void clear_all_events_and_drive_safe_outputs(void)
 {
     si::clear_angle_table();
     forget_armed_targets();
-    // Clear TIM5 event queue
+    // Clear TIM5 event queue (armed compare edges released; all outputs forced LOW below)
+    for (uint8_t i = 0U; i < g_evt_count; ++i) { evt_release_hw(g_evt_queue[i]); }
     g_evt_count = 0U;
     g_evt_armed = 0U;
     TIM5_DIER &= ~TIM_DIER_CC3IE;
@@ -755,10 +920,51 @@ void ecu_sched_inj_watchdog(void)
 
 uint32_t ecu_sched_inj_watchdog_count(void) { return g_inj_watchdog_count; }
 
+// Retaguarda pela verdade do pino (output compare): uma saída em HIGH no IDR sem arm de software
+// (g_dwell_arm_tick / g_inj_open_tick) em dois polls seguidos é um COMMIT perdido ou um descarte
+// que não soltou o comparador. Força LOW. Um poll só não basta: entre o match de hardware e o
+// COMMIT (latência da ISR, µs) o arm ainda é 0.
+static void oc_orphan_poll(void)
+{
+    for (uint8_t ch = 0U; ch < 8U; ++ch) {
+        if (!ems::hal::out_oc_on(ch)) { continue; }
+        ems::hal::CriticalSectionGuard guard;
+        const uint8_t idx = channel_pin_idx(ch);
+        const uint32_t arm = (idx < 4U) ? g_inj_open_tick[idx] : g_dwell_arm_tick[idx - ECU_IGN_CH_FIRST];
+        if (ems::hal::out_oc_pin_level(ch) == 0U || arm != 0U) { g_oc_orphan_seen[ch] = 0U; continue; }
+        if (g_oc_orphan_seen[ch] == 0U) { g_oc_orphan_seen[ch] = 1U; continue; }
+        g_oc_orphan_seen[ch] = 0U;
+        ++g_oc_orphan[ch];
+        force_output(ch, (idx < 4U) ? ECU_ACT_INJ_OFF : ECU_ACT_SPARK, 1U);
+    }
+}
+
 void ecu_sched_watchdog_poll(void)
 {
     ecu_sched_dwell_watchdog();
     ecu_sched_inj_watchdog();
+    oc_orphan_poll();
+}
+
+void ecu_sched_oc_diag(EcuSchedOcDiag* out)
+{
+    if (out == nullptr) { return; }
+    ems::hal::CriticalSectionGuard guard;
+    out->enabled_mask = ems::hal::g_out_oc_enabled_mask;
+    for (uint8_t ch = 0U; ch < 8U; ++ch) {
+        out->armed[ch] = g_oc_armed[ch];
+        out->miss[ch] = g_oc_miss[ch];
+        out->skip[ch] = g_oc_skip[ch];
+        out->orphan[ch] = g_oc_orphan[ch];
+    }
+}
+
+void ecu_sched_oc_diag_reset(void)
+{
+    ems::hal::CriticalSectionGuard guard;
+    for (uint8_t ch = 0U; ch < 8U; ++ch) {
+        g_oc_armed[ch] = 0U; g_oc_miss[ch] = 0U; g_oc_skip[ch] = 0U; g_oc_orphan[ch] = 0U;
+    }
 }
 
 #if !defined(EMS_HOST_TEST)
@@ -1201,6 +1407,12 @@ void ecu_sched_test_reset(void)
     // Reset TIM5 event queue
     g_evt_count = 0U; g_evt_armed = 0U;
     for (uint8_t i = 0U; i < EVT_QUEUE_SIZE; ++i) { g_evt_queue[i].valid = 0U; }
+    // Output compare: modelo de host desligado (cada teste liga o seu) e estado dos canais limpo.
+    ems::hal::out_oc_host::reset();
+    for (uint8_t i = 0U; i < 8U; ++i) {
+        g_oc_busy[i] = 0U; g_oc_ts[i] = 0U; g_oc_orphan_seen[i] = 0U;
+        g_oc_armed[i] = 0U; g_oc_miss[i] = 0U; g_oc_skip[i] = 0U; g_oc_orphan[i] = 0U;
+    }
     ems_test_tim5_ccr3 = 0U; ems_test_tim5_sr = 0U; ems_test_tim5_dier = 0U; ems_test_tim5_cnt = 0U;
     // Reset mode/diag counters — testes de transição presync↔sequencial dependem
     // de arrancar em estado limpo (senão herdam contagem de testes anteriores).
@@ -1227,7 +1439,12 @@ void ecu_sched_test_reset_ccr(void) noexcept {
 }
 // TIM5 event-queue accessors for tests
 uint8_t  ecu_sched_test_get_evt_count(void) noexcept { return g_evt_count; }
-void     ecu_sched_test_drop_queued_events(void) noexcept { ems::hal::CriticalSectionGuard g; g_evt_count = 0U; rearm_head(); }
+void     ecu_sched_test_drop_queued_events(void) noexcept {
+    ems::hal::CriticalSectionGuard g;
+    for (uint8_t i = 0U; i < g_evt_count; ++i) { evt_release_hw(g_evt_queue[i]); }
+    g_evt_count = 0U;
+    rearm_head();
+}
 uint32_t ecu_sched_test_get_tim5_ccr3(void)  noexcept { return ems_test_tim5_ccr3; }
 void     ecu_sched_test_set_tim5_cnt(uint32_t v) noexcept { ems_test_tim5_cnt = v; }
 uint8_t  ecu_sched_test_get_evt(uint8_t index,
@@ -1250,6 +1467,13 @@ uint8_t ecu_sched_test_ign_pin_level(uint8_t cyl) noexcept
     const uint8_t idx = channel_pin_idx(si::kIgnCh[cyl]);
     if (idx >= 8U) { return 0xFFu; }
     return g_pin_last_state[idx];
+}
+
+// Borda crua na fila (as saídas no comparador passam pelo PREARM como no ISR).
+void ecu_sched_test_insert_evt(uint32_t ts, uint8_t channel, uint8_t high) noexcept
+{
+    ems::hal::CriticalSectionGuard guard;
+    evt_insert(ts, channel, high);
 }
 
 bool ecu_sched_test_queue_dwell(uint8_t cyl, uint32_t delay_us) noexcept

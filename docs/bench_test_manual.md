@@ -1,6 +1,6 @@
 # Manual de teste de bancada — WeAct H562 VGT6
 
-> **Status:** vigente · validado 2026-11-25 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-30 (doc-check + conferência pontual contra o código)
 
 Este manual testa a **lógica do firmware no silício real**: sincronismo, ângulo
 da faísca, largura do pulso de injeção, jitter e watchdog. A placa é a WeAct
@@ -365,6 +365,16 @@ Unidade: ticks do TIM5 a 62,5 MHz (16 ns). O comando `'l'` zera os máximos e os
 fixado ainda: o objetivo é registrar os números por RPM. Um burn de calibração desliga o ICACHE durante a gravação
 e o religa no fim (`docs/errata_stm32h562.md`); o último byte do `k` (`icache_on`) deve voltar a 1 depois do burn.
 Se ficar em 0, o religar falhou: pare e investigue antes de seguir.
+
+### T7b2 — Saídas por output compare (`tools/isr_diag.py --oc`)
+
+Só para imagens compiladas com `EXTRA_CFLAGS="-DEMS_OUT_HW_OC_IGN=1 -DEMS_OUT_HW_OC_INJ=1"` (padrão 0 = BSRR; plano em
+`docs/output_compare_plan.md`). O comando `'o'` devolve 129 bytes: o mapa de canais que estão de fato no comparador
+(bit por `ECU_CH_*`) e, por canal, `armed` (bordas entregues ao timer), `miss` (borda armada que o pino não tomou),
+`skip` (PREARM que caiu para o software: canal ocupado ou antecedência curta; pulso de injeção menor que 100 µs cai aqui
+por construção) e `orphan` (saída em HIGH sem arm de software, solta pela retaguarda do SysTick). `'l'` zera.
+Uma corrida de A/B só vale se o canal aparecer como `HW`, `armed` subir e `skip/armed` ficar pequeno; `miss` e
+`orphan` devem ficar em 0. Medida em bancada: ainda não feita.
 
 ### T7c — Tempo mascarado pelas seções críticas (`tools/isr_diag.py --cs`)
 

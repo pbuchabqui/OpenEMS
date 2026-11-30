@@ -56,6 +56,9 @@ struct Config {
     double isr_pre_sched_jitter_us = 1.0;  // uniform ±
     double isr_ckp_total_us = 4.0;
     double dispatch_us = 0.3;
+    // INJ/IGN por output compare de hardware (hal/out_oc.h): o modelo do host move o pino no tick
+    // armado, e o COMMIT do despacho só confirma. false = BSRR na ISR (caminho de hoje).
+    bool hw_oc = false;
 
     int presync_inj_mode = -1;        // -1 keep firmware default, else ECU_PRESYNC_INJ_*
     uint32_t t0_ticks = 0;            // TIM5 start value (wrap tests)

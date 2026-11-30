@@ -1241,6 +1241,23 @@ void test_ui_cs_prof(void) {
     CHECK_EQ(u32(21), 0u, "'l' zera count do balde 1");
 }
 
+void test_ui_oc_diag(void) {
+    section("protocolo legado: 'o' devolve os contadores do output compare, 'l' zera");
+    ems::app::ui_test_reset();
+    ecu_sched_test_reset();
+    ecu_sched_oc_diag_reset();
+    uint8_t buf[160] = {};
+    const uint8_t o = 'o';
+    ui_feed(&o, 1u);
+    uint16_t n = ui_drain(buf, sizeof(buf));
+    CHECK_EQ(n, 129u, "'o' → 129 bytes (1 + 4 x 8 x u32)");
+    CHECK_EQ(buf[0], 0u, "host: nenhum canal no comparador sem o modelo");
+    const uint8_t l = 'l';
+    ui_feed(&l, 1u);
+    n = ui_drain(buf, sizeof(buf));
+    CHECK_EQ(n, 1u, "'l' → 1 byte de ACK");
+}
+
 void test_ui_isr_diag(void) {
     section("protocolo legado: 'k' devolve latência da ISR do CKP + ICACHE, 'l' zera os máximos");
     ems::app::ui_test_reset();

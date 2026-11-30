@@ -372,6 +372,7 @@ test_engine_calc_mspark_dwell_follows_normal();
     test_ui_boot_op_diag();
     test_ui_isr_diag();
     test_ui_cs_prof();
+    test_ui_oc_diag();
     test_ui_adc_raw();
     test_ui_adc_regs();
     test_ts_axes_page();
@@ -455,6 +456,15 @@ test_can_stack_bus_off_recovery();
     printf("\n=== OUTPUT COMPARE (INJ/IGN por hardware) ===");
     test_out_oc_table_and_enable_mask();
     test_out_oc_model_fires_in_time_order();
+    test_out_oc_sched_edge_on_tick();
+    test_out_oc_sched_fallbacks();
+    test_out_oc_sched_switch_off_is_bsrr();
+    test_out_oc_sched_purge_armed_assert();
+    test_out_oc_sched_cancel_after_match();
+    test_out_oc_sched_keep_charging_coil();
+    test_out_oc_sched_drop_unarmed();
+    test_out_oc_sched_orphan_backstop();
+    test_out_oc_sched_prime_and_test_pulse();
 
     // ── Summary ───────────────────────────────────────────────────────────────
     printf("\n============================================================\n");

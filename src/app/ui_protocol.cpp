@@ -158,6 +158,21 @@ void parse_byte(uint8_t b) noexcept {
             }
             return;
         }
+        if (b == static_cast<uint8_t>('o')) {
+            // Saídas por output compare de hardware (diagnóstico de bancada, só leitura), 129 bytes:
+            // enabled_mask (u8, bit por ECU_CH_*: 1 = canal no comparador, 0 = BSRR) e, para os 8 canais na
+            // ordem ECU_CH_*, armed[8], miss[8], skip[8], orphan[8] (u32 LE). 'l' zera os contadores.
+            EcuSchedOcDiag d{};
+            ::ecu_sched_oc_diag(&d);
+            tx_push(d.enabled_mask);
+            const uint32_t* groups[4] = {d.armed, d.miss, d.skip, d.orphan};
+            for (uint8_t g = 0u; g < 4u; ++g) {
+                for (uint8_t ch = 0u; ch < 8u; ++ch) {
+                    for (uint8_t i = 0u; i < 4u; ++i) { tx_push(static_cast<uint8_t>(groups[g][ch] >> (8u * i))); }
+                }
+            }
+            return;
+        }
         if (b == static_cast<uint8_t>('m')) {
             // ADC bruto dos 8 canais primários (diagnóstico de bancada, só leitura), 16 bytes, 8 x u16 LE na ordem de
             // AdcPrimaryChannel: MAP(PA3), MAF_V, TPS(PA4), KNOCK(PA5), APP1, APP2, ETB_TPS1, ETB_TPS2. Sem filtro,
@@ -185,6 +200,7 @@ void parse_byte(uint8_t b) noexcept {
             // depois da partida. Não toca em saída nem em calibração.
             ems::drv::ckp_isr_diag_reset();
             ::ecu_sched_gap_diag_reset();
+            ::ecu_sched_oc_diag_reset();
             ems::hal::cs_prof_reset();
             icache_monitors_reset();
             tx_push(kAckOk);

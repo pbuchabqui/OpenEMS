@@ -114,6 +114,20 @@ uint32_t ecu_sched_dwell_watchdog_count(void);
 void ecu_sched_inj_watchdog(void);
 uint32_t ecu_sched_inj_watchdog_count(void);
 
+// Saídas por output compare de hardware (hal/out_oc.h): por canal ECU_CH_*, bordas entregues ao
+// comparador (armed), bordas armadas que o pino não tomou (miss), PREARMs que caíram para o despacho
+// por software (skip) e saídas em HIGH sem arm de software, soltas pela retaguarda (orphan).
+// enabled_mask: bit por canal que está de fato no comparador (0 = BSRR). Protocolo 'o'.
+typedef struct {
+    uint8_t  enabled_mask;
+    uint32_t armed[8];
+    uint32_t miss[8];
+    uint32_t skip[8];
+    uint32_t orphan[8];
+} EcuSchedOcDiag;
+void ecu_sched_oc_diag(EcuSchedOcDiag* out);
+void ecu_sched_oc_diag_reset(void);
+
 // Retaguarda independente do laço principal: dwell + injetor numa chamada. No firmware é
 // chamada a cada 1 ms pelo SysTick (ecu_sched_systick_hook), então uma bobina/injetor preso
 // é solto mesmo com o laço travado ou sem bordas de CKP (estol no meio do dwell).
@@ -243,6 +257,8 @@ uint32_t ecu_sched_test_get_seq_revs(void);
 uint8_t ecu_sched_test_ign_pin_level(uint8_t cyl) noexcept;
 // Enfileira a subida do dwell no futuro, sem mexer no pino.
 bool    ecu_sched_test_queue_dwell(uint8_t cyl, uint32_t delay_us) noexcept;
+// Insere uma borda crua (ts absoluto do TIM5); saídas no comparador passam pelo PREARM.
+void    ecu_sched_test_insert_evt(uint32_t ts, uint8_t channel, uint8_t high) noexcept;
 #endif
 
 #ifdef __cplusplus
