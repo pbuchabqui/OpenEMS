@@ -489,6 +489,27 @@ log sintético; o formato real do scope (`main.cpp`, `process_events`) foi lido,
 registrar os números e decidir com eles se o rebuild do gap, a seção crítica ou a arquitetura (TIM2) merecem mudança.
 Medida em bancada: ainda não feita.
 
+### T7e — Dispersão da largura dos pulsos de injeção (`tools/ign_jitter.py --pw`)
+
+Mede o que o T4 não vê: a cauda da largura do pulso quando uma borda de INJ colide com a ISR do CKP (sobretudo
+a do gap). É a medida que decide se a INJ por output compare entra no `main` (`docs/output_compare_plan.md`).
+Mesmo material e ligações do T7d (entradas INJ do scope do estimulador nos pinos de INJ da seção 3).
+
+1. Calibração do scope como no T7d. Só leia o resultado se `(max − min)` der ≤ 1 µs; acima disso o jitter do
+   EXTI esconde o efeito (poucos µs) e é preciso o analisador lógico externo.
+2. Gerador a 3000 e 6000 RPM, sincronismo `FULL` + `seq`, `MAP` fixo (o `pw` do dashboard tem de ficar
+   constante durante a captura). ≥ 5 min por ponto.
+3. Captura e análise, uma vez por imagem (IGN/INJ = 0/0, 1/0 e 1/1, mesmos pinos):
+
+       python3 -I tools/ign_jitter.py --port /dev/ttyACM1 --seconds 300 --save /tmp/inj_3000.log --pw <pw em µs> --csv /tmp/inj.csv --label inj_on
+
+   Sem o valor (`--pw` sozinho) a referência é a mediana de cada canal: só dispersão, sem o erro absoluto.
+4. Para as imagens com o comparador, leia `python3 -I tools/isr_diag.py --oc` no fim: a corrida só vale com o
+   canal em `HW`, `armed` subindo, `skip/armed` pequeno e `miss` = `orphan` = 0.
+
+Registre p99 e máximo de |largura medida − comandada| por INJ. Critério para o `main` e leitura: plano citado acima.
+Medida em bancada: ainda não feita.
+
 ### T8 — Teste de saídas
 
 1. Gerador parado (RPM = 0). O teste de saídas fica bloqueado com o motor

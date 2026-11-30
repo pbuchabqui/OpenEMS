@@ -17,6 +17,9 @@ Uso (só leitura: o único byte que envia à placa é 'e' no início e 'l' no fi
     # calibra o scope: jumper PA0 do gerador -> entrada INJ4 (PB13), com o fio da INJ4 da ECU desligado
     python3 -I tools/ign_jitter.py --log /tmp/calib_3000.log --calib INJ4
 
+    # largura dos pulsos de injeção (T7e): |largura medida − comandada| por INJ; sem --pw usa a mediana
+    python3 -I tools/ign_jitter.py --log /tmp/inj_3000.log --pw 800 --csv /tmp/inj.csv --label oc_on
+
 Conversão: 1° = T_rev / 360, com T_rev o tempo entre dois dentes 0 seguidos. Erro positivo = faísca atrasada.
 Os ângulos esperados (PMS de cada IGN, módulo 360°) vêm da tabela do T3; mude com --pms se a ordem de ignição mudar.
 """
@@ -150,6 +153,50 @@ def analyse_angle(ev, adv, pms, bias_us, max_dev, csv_path, label):
         print("\n%d linhas acrescentadas a %s" % (len(rows), csv_path))
 
 
+def analyse_pw(ev, pw_us, csv_path, label):
+    """Largura de cada pulso INJ (subida -> descida seguinte no mesmo canal) contra a comandada.
+
+    A latência média do EXTI cai na diferença (as duas bordas passam pelo mesmo caminho); o jitter não: com o
+    scope do estimulador use a calibração (--calib) e só leia o resultado se o (max − min) der ≤ 1 µs.
+    Procedimento: docs/bench_test_manual.md, T7e."""
+    names = sorted({n for _, n, _ in ev if n.startswith("INJ")})
+    if not names:
+        sys.exit("nenhuma borda de INJ no log (entradas INJ do scope ligadas aos pinos da ECU?)")
+    rows = []
+    ref_txt = ("comandada %.1f µs" % pw_us) if pw_us is not None else "mediana de cada canal (sem --pw: só dispersão)"
+    print("largura dos pulsos de injeção; referência = %s\n" % ref_txt)
+    print("%-5s %7s %11s %10s %11s %11s %12s %11s %9s" %
+          ("saída", "n", "média(µs)", "desvio", "p50|e|(µs)", "p99|e|(µs)", "p99,9|e|(µs)", "max|e|(µs)", "max|e|%"))
+    for name in names:
+        widths, t_on = [], None
+        for t, n, lv in ev:
+            if n != name:
+                continue
+            if lv == 1:
+                t_on = t
+            elif t_on is not None:
+                widths.append(t - t_on)
+                t_on = None
+        if not widths:
+            print("%-5s   sem pulsos completos" % name)
+            continue
+        ref = pw_us if pw_us is not None else statistics.median(widths)
+        errs = [w - ref for w in widths]
+        n_, mean_w, std, _, _, _, _, _ = describe(widths)
+        ab = sorted(abs(e) for e in errs)
+        print("%-5s %7d %11.2f %10.3f %11.2f %11.2f %12.2f %11.2f %9.3f" %
+              (name, n_, mean_w, std, pct(ab, 50), pct(ab, 99), pct(ab, 99.9), ab[-1], 100.0 * ab[-1] / ref))
+        rows.append((name, n_, ref, mean_w, std, pct(ab, 99), ab[-1]))
+    if csv_path and rows:
+        new = not os.path.exists(csv_path)
+        with open(csv_path, "a", encoding="utf-8") as f:
+            if new:
+                f.write("label,saida,n,ref_us,media_us,desvio_us,p99_abs_us,max_abs_us\n")
+            for r in rows:
+                f.write("%s,%s,%d,%.2f,%.3f,%.3f,%.3f,%.3f\n" % (label, r[0], r[1], r[2], r[3], r[4], r[5], r[6]))
+        print("\n%d linhas acrescentadas a %s" % (len(rows), csv_path))
+
+
 def analyse_calib(ev, name):
     """Latência e jitter do EXTI de `name`: a mesma borda aparece no CKP (instante exato do compare) e no canal."""
     ref = {1: [t for t, n, lv in ev if n == "CKP" and lv == 1], 0: [t for t, n, lv in ev if n == "CKP" and lv == 0]}
@@ -225,6 +272,8 @@ def main():
     ap.add_argument("--bias-us", type=float, default=0.0, help="viés constante a subtrair, µs (veja --calib)")
     ap.add_argument("--max-rev-dev", type=float, default=0.25, help="descarta voltas com T_rev fora desta fração da mediana")
     ap.add_argument("--calib", metavar="CANAL", help="modo calibração: latência/jitter do EXTI de CANAL (ex.: INJ4) contra o CKP")
+    ap.add_argument("--pw", type=float, nargs="?", const=-1.0, default=None, metavar="US",
+                    help="modo largura de pulso (T7e): largura comandada em µs; sem valor usa a mediana de cada INJ")
     ap.add_argument("--csv", help="acrescenta uma linha por saída a este CSV (varredura do avanço)")
     ap.add_argument("--label", default="", help="rótulo da corrida no CSV")
     args = ap.parse_args()
@@ -245,6 +294,8 @@ def main():
         print("AVISO: %d linhas de overflow/aviso do scope; eventos perdidos viram voltas descartadas abaixo" % warn)
     if args.calib:
         analyse_calib(ev, args.calib)
+    elif args.pw is not None:
+        analyse_pw(ev, None if args.pw < 0 else args.pw, args.csv, args.label)
     else:
         analyse_angle(ev, args.advance, pms, args.bias_us, args.max_rev_dev, args.csv, args.label)
 
