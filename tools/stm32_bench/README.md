@@ -9,8 +9,8 @@ sem mudança por serial.
 
 ## Ligações
 
-Pinos da ECU sob teste = `BOARD=vgt6` (`src/hal/out_pins.h`). Se a ECU for `BOARD=rgt6`:
-INJ PA15/PB3/PC10/PC11, IGN PC6-PC9.
+Pinos da ECU sob teste = `BOARD=vgt6` (`src/hal/out_pins.h`; INJ PA5/PB3/PB10/PC4, IGN PE9/11/13/14 — mapa
+do output compare, `docs/output_compare_plan.md`). Se a ECU for `BOARD=rgt6`: INJ PA15/PB3/PC10/PC11, IGN PC6-PC9.
 
 | Gerador | ECU | Função |
 |---|---|---|
@@ -22,11 +22,11 @@ INJ PA15/PB3/PC10/PC11, IGN PC6-PC9.
 | PA7 → | PB1 | IAT (TIM3_CH2, PWM + RC) |
 | PB0 → | PC0 | APP1 (TIM3_CH3, PWM + RC) |
 | PB1 → | PC1 | OIL (TIM3_CH4, PWM + RC) |
-| PB6 → | PC4 | FUEL (TIM4_CH1, PWM + RC) |
+| PB6 → | PA6 (RGT6: PC4) | FUEL (TIM4_CH1, PWM + RC); no VGT6 o PC4 da ECU é a INJ4 |
 | PB7 → | PA2 | ETB TPS1 (TIM4_CH2, PWM + RC) |
 | PB8 → | PC5 | ETB TPS2, invertido (TIM4_CH3, PWM + RC) |
-| PC0 ← | PE9 / PE11 / PE13 / PE15 | IGN1 (PC0), IGN2 (PC1), IGN3 (PC2), IGN4 (PC3) |
-| PC4 ← | PE0 / PE2 / PE4 / PE6 | INJ1 (PC4), INJ2 (PC5), INJ3 (PB12), INJ4 (PB13) |
+| PC0 ← | PE9 / PE11 / PE13 / PE14 | IGN1 (PC0), IGN2 (PC1), IGN3 (PC2), IGN4 (PC3) |
+| PC4 ← | PA5 / PB3 / PB10 / PC4 | INJ1 (PC4), INJ2 (PC5), INJ3 (PB12), INJ4 (PB13) |
 | GND | GND | obrigatório |
 
 PWM+RC: série 10 kΩ + 100 nF para GND por canal. APP2 (PC2 da ECU) não tem saída própria.

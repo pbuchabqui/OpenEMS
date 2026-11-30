@@ -7,7 +7,8 @@ SRAM1 \(128 ?KB\)|SRAM2 \(80 ?KB\)|SRAM3 \(64 ?KB\)  ->  esse é o mapa do H523/
 \.fastrun[^\n]{0,40}SRAM2|SRAM2[^\n]{0,40}\.fastrun  ->  hoje .fastrun fica em FLASH no linker (linker/stm32h562.ld); não há rotina em SRAM
 (pull-down|safe=LOW)[^\n]{0,60}TLE8888|TLE8888[^\n]{0,60}(pull-down|safe=LOW)  ->  TLE8888 não faz parte do projeto; não existe pull-down de driver a jusante dos GPIOs de INJ/IGN
 ETB[^\n]{0,80}20 ?kHz|20 ?kHz[^\n]{0,30}etb_pwm_init  ->  o PWM do ETB roda a 10 kHz (src/hal/etb_driver.cpp: etb_pwm_init(10000u))
-INJ[1-4][^\n]{0,30}output compare|IGN[1-4][^\n]{0,30}output compare  ->  INJ/IGN são GPIO por BSRR agendado pelo TIM5 (src/hal/out_pins.h), não output compare
+Sem TIM2/TIM8 OC no caminho INJ/IGN|o pino \*\*não\*\*\s+muda em hardware|OC toggle/PWM sincronizado não é usado em INJ/IGN  ->  desde 2026-11-30 INJ/IGN saem pelo comparador do timer (IGN TIM1/TIM8, INJ TIM2; src/hal/out_oc.h); o BSRR é o fallback (canal sem timer ou EMS_OUT_HW_OC_*=0)
+PE15\s*(=|é|→|->)\s*TIM1_CH4  ->  o TIM1_CH4 é o PE14; o PE15 em AF1 é TIM1_BKIN (STM32H562VG.json); a IGN4 do VGT6 fica no PE14
 
 [Mm]over vetor/ISRs para SRAM n[ãa]o [ée] exigido|vetor/ISRs em SRAM n[ãa]o s[ãa]o exigidos  ->  ES0565 §2.2.33 (Rev 9) EXIGE, para app sensivel: vetor + handlers criticos na SRAM e a 1a erase/program na SRAM; vale para todas as revisoes, inclusive X
 Rev W\s*[=(][^\n]{0,20}0x2003  ->  Rev W (marcacao W ou 4) tem REV_ID 0x100F (ES0565 Tabela 2)

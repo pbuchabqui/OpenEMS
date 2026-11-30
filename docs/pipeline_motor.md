@@ -1,6 +1,6 @@
 # Pipeline de controle do motor
 
-> **Status:** vigente · validado 2026-11-25 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-30 (doc-check + conferência pontual contra o código)
 
 ## Pipeline De Controle Do Motor
 
@@ -52,7 +52,7 @@ A estrategia pre-sync deve degradar para modo conservador se houver duvida de fa
 Fluxo esperado:
 
 ```text
-ADC/TIM6 -> sensors -> fuel_calc/ign_calc -> ecu_sched -> TIM5_CH3/BSRR -> atuadores
+ADC/TIM6 -> sensors -> fuel_calc/ign_calc -> ecu_sched -> TIM5_CH3 (PREARM/COMMIT) -> comparador TIM1/TIM2 (ou BSRR) -> atuadores
 ```
 
 Os calculos usam RPM, MAP, TPS, CLT, IAT, lambda e calibracoes. Tabelas devem operar com interpolacao deterministica e sem custo imprevisivel no caminho critico.
@@ -64,23 +64,30 @@ Avanco em decimos de grau de ponta a ponta (tabela interpolada a 0,1°, correcoe
 ### 4. Scheduling De Injecao E Ignicao
 
 - Modulo principal: `src/engine/ecu_sched.cpp`.
-- Injecao **e** ignicao: mesmo dispatcher **TIM5_CH3** (output compare) + fila
-  ordenada de eventos absolutos; a saída física é feita por **GPIO BSRR**
-  (`hal/out_pins.h`, `out_pin_write` inline). Sem TIM2/TIM8 OC no caminho INJ/IGN.
+- Injecao **e** ignicao: mesmo dispatcher **TIM5_CH3** + fila ordenada de eventos absolutos.
+  A borda física é feita pelo **comparador do timer da própria saída** (padrão OEM): IGN em TIM1
+  (VGT6) / TIM8 (RGT6), INJ em TIM2 (`hal/out_oc.h`). Canal sem timer, ou build com
+  `EMS_OUT_HW_OC_IGN=0` / `EMS_OUT_HW_OC_INJ=0`, usa **GPIO BSRR** na ISR (`hal/out_pins.h`,
+  `out_pin_write` inline), nos mesmos pinos.
 - Base temporal: TIM5 32-bit @ **62.5 MHz** (16 ns/tick), livre-corrente e
   partilhado com a captura CKP/CMP (CH1/CH2).
 
 Premissa de projeto:
 
-- O TIM5_CH3 (output compare) só **acorda** a ISR no tick agendado; o pino **não**
-  muda em hardware. A ISR escreve o BSRR do canal, então o instante físico leva a
-  latência de entrada da exceção, a preempção por IRQ de prioridade igual ou maior
-  e as seções críticas.
-  O OC toggle/PWM sincronizado não é usado em INJ/IGN. Não há bit-bang em espera.
-  Jitter e erro angular nos pinos IGN: `docs/bench_test_manual.md` T7d (medida em
-  bancada ainda não feita); não há teste equivalente para INJ.
-- A ISR arma o proximo evento e actualiza estado; a escrita GPIO só é permitida
-  header-inline (`out_pin_write`), nunca lógica de fila noutro `.cpp`.
+- Por borda: um PREARM 100 µs antes (no TIM5_CH3) entrega a borda ao comparador do timer da saída
+  ("set/clear on match"); o pino muda no tick exato, sem depender da latência da ISR, da preempção
+  nem das seções críticas. O COMMIT no tick só confirma (força o mesmo nível, conta e arma os
+  watchdogs). Se o PREARM não couber (canal ocupado, antecedência < 2 µs ou fora da janela do timer de
+  16 bits), a borda sai pelo software no COMMIT: contado em `skip` (comando `'o'`).
+  Cancelar um evento nunca liga uma saída nem solta uma bobina carregando antes da hora; o SysTick
+  desliga uma saída em HIGH sem arm de software (`orphan`). Não há bit-bang em espera.
+- **Estado da validação:** o ganho é só de simulação (`make precision-test`: com ISR de 20 µs a 7000 rpm
+  o erro de faísca cai de 0,54° por BSRR para 0,006°; a largura do pulso de injeção não muda). Foi
+  integrado por decisão do usuário em 2026-11-30, antes da medição: o A/B de bancada
+  (`docs/bench_test_manual.md` T7b2, T7d e T7e) continua pendente e o código nunca rodou no silício.
+  Plano e histórico: `docs/output_compare_plan.md`.
+- A ISR arma o proximo evento e actualiza estado; a escrita GPIO e o acesso ao comparador só são permitidos
+  header-inline (`out_pin_write`, `out_oc.h`), nunca lógica de fila noutro `.cpp`.
 - Janelas longas devem lidar com limite de contador por rearmamento/near-time, sem perder precisao perto do evento.
 - Eventos vencidos devem ser tratados explicitamente, nunca silenciosamente aceitos.
 
@@ -100,8 +107,8 @@ despachada por TIM5_CH3. Ordem de canais BSRR em `docs/hw/pinout.md`.
 
 ### 4a. Detecção De Knock (Detonação)
 
-- Sensor piezoelétrico knock conectado em PA5/ADC1_IN6.
-- Hardware: filtro passa-banda externo → PA5 → ADC1.
+- Sensor piezoelétrico knock no ADC1: PA5/INP19 no RGT6, PA7/INP7 no VGT6 (lá o PA5 é a INJ1).
+- Hardware: filtro passa-banda externo → pino de knock → ADC1.
 - Detecção: software via threshold ADC (STM32H562 não possui periférico COMP).
 - Amostragem: `knock_adc_update(raw)` chamado de `sample_fast_channels()` 12×/rev (acumulador `kFastSamplesPerRev`, não a cada dente CKP) durante janela ativa.
 - Threshold ADC: padrão 2048 (12-bit), range [256, 4000].
@@ -121,7 +128,7 @@ dois packages, conflitos WeAct e fiação. Código de referência: `ecu_sched.cp
 
 ```bash
 make firmware BOARD=rgt6   # default — WeAct LQFP64 (INJ/IGN em A/B/C)
-make firmware BOARD=vgt6   # LQFP100 (INJ/IGN/ETB em PE*, BSRR único)
+make firmware BOARD=vgt6   # LQFP100 (INJ PA5/PB3/PB10/PC4, IGN/ETB em PE*)
 # bins: /tmp/openems-build/bin/openems-{rgt6,vgt6}.bin
 ```
 
@@ -131,13 +138,13 @@ Resumo das diferenças (o RGT6 **não tem port E** → INJ/IGN/ETB redistribuíd
 |--------|--------------------|----------|
 | CKP / CMP | PA0 / PA1 (TIM5) | igual |
 | UART / USB / CAN / LED | PA9-10 / PA11-12 / PB8-9 / PB2 | igual |
-| INJ1–4 | PA15 / PB3 / PC10 / PC11 | PE0 / PE2 / PE4 / PE6 |
-| IGN1–4 | PC6 / PC7 / PC8 / PC9 | PE9 / PE11 / PE13 / PE15 |
+| INJ1–4 | PA15 / PB3 / PC10 / PC11 | PA5 / PB3 / PB10 / PC4 (TIM2_CH1–4) |
+| IGN1–4 | PC6 / PC7 / PC8 / PC9 | PE9 / PE11 / PE13 / PE14 |
 | ETB PWM / DIR | PA6 (TIM3) / PA8 / PB4 | PE5 (TIM15) / PE7 / PE8 |
-| INJ/IGN drive | GPIO BSRR (A/B/C) | GPIO BSRR (só GPIOE) |
+| INJ/IGN drive | IGN TIM8 + INJ1/2 TIM2; INJ3/4 BSRR (sem timer) | INJ TIM2 + IGN TIM1 (BSRR com `EMS_OUT_HW_OC_*=0`) |
 
-ADC (comum aos dois): MAP PA3 · TPS PA4 · KNOCK PA5 · ETB_TPS1/2 PA2/PC5 · APP1/2
-PC0/PC2 · CLT PB0 · IAT PB1 · FUEL_P PC4 · OIL_P PC1 · EWG_POS PC3. WBO2 λ só via
+ADC: MAP PA3 · TPS PA4 · KNOCK PA5 (VGT6 PA7) · ETB_TPS1/2 PA2/PC5 · APP1/2
+PC0/PC2 · CLT PB0 · IAT PB1 · FUEL_P PC4 (VGT6 PA6) · OIL_P PC1 · EWG_POS PC3. WBO2 λ só via
 CAN (sem ADC O2). Tabela ADC completa (ADC1/2 + INP): `docs/hw/pinout.md`.
 
 **Trocar de placa:** gravar o binário correcto (`BOARD=…`); flash cruzado = pinos

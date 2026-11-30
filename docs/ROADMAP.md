@@ -1,6 +1,6 @@
 # Roadmap e progresso OpenEMS
 
-> **Status:** vigente · validado 2026-11-26 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-30 (doc-check + conferência pontual contra o código)
 
 Reúne o antigo `progresso.md` (revisão e correção de `src/`, branch `fix/output-contract-cuts`, já mesclada em `main`) e o roadmap de produto. Nada aqui foi validado em hardware. `tools/ts/OpenEMS_model.msq` está versionado.
 
@@ -68,11 +68,11 @@ Depende da Fase 2.
 |--------|------|-----------------|
 | MAP | PA3 | INP15 |
 | TPS | PA4 | INP18 |
-| KNOCK | PA5 | INP19 |
+| KNOCK | PA5 (VGT6: PA7) | INP19 (VGT6: INP7) |
 | APP1 / APP2 | PC0 / PC2 | INP10 / INP12 |
 | ETB_TPS1 / TPS2 | PA2 / PC5 | INP14 / INP8 |
 | CLT / IAT | PB0 / PB1 | INP9 / INP5 |
-| FUEL / OIL / EWG | PC4 / PC1 / PC3 | INP4 / INP11 / INP13 |
+| FUEL / OIL / EWG | PC4 (VGT6: PA6) / PC1 / PC3 | INP4 (VGT6: INP3) / INP11 / INP13 |
 
 ### Fase 4 — Gate pré-motor
 

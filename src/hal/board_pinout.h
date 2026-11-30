@@ -4,7 +4,7 @@
  * @file board_pinout.h
  * @brief Pinout at compile time: EMS_BOARD_VGT6 vs EMS_BOARD_RGT6 (default).
  *
- * VGT6 = STM32H562VGT6 LQFP100 (GPIOE: INJ/IGN/ETB)
+ * VGT6 = STM32H562VGT6 LQFP100 (INJ PA5/PB3/PB10/PC4 = TIM2, IGN PE9/11/13/14 = TIM1, ETB GPIOE)
  * RGT6 = STM32H562RGT6 LQFP64  (GPIOA/B/C: WeAct headers)
  *
  *   make firmware BOARD=rgt6   # default
@@ -20,6 +20,17 @@
 #    define EMS_BOARD_RGT6 1
 #  endif
 #  define EMS_BOARD_NAME "RGT6"
+#endif
+
+// INJ/IGN no comparador de saída do timer (padrão OEM; hal/out_oc.h, docs/output_compare_plan.md):
+// IGN em TIM1 (VGT6) / TIM8 (RGT6), INJ em TIM2. Padrão 1 por decisão do usuário (2026-11-30),
+// sem medição de bancada ainda. 0 = BSRR na ISR do TIM5, nos mesmos pinos (baseline do A/B).
+// Vive aqui (e não em out_oc.h) para o ewg_driver.cpp, que não inclui out_oc.h, ver o mesmo valor.
+#ifndef EMS_OUT_HW_OC_IGN
+#  define EMS_OUT_HW_OC_IGN 1
+#endif
+#ifndef EMS_OUT_HW_OC_INJ
+#  define EMS_OUT_HW_OC_INJ 1
 #endif
 
 // Analog knock front-end is DNP on v1. Default 0: a floating PA5 would

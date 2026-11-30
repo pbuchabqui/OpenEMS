@@ -1,6 +1,6 @@
 # Manual de teste de bancada — WeAct H562 VGT6
 
-> **Status:** vigente · validado 2026-11-25 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-30 (doc-check + conferência pontual contra o código)
 
 Este manual testa a **lógica do firmware no silício real**: sincronismo, ângulo
 da faísca, largura do pulso de injeção, jitter e watchdog. A placa é a WeAct
@@ -94,11 +94,11 @@ TIM5_CH3. Repouso = LOW.
 | PE9 | IGN1 | ← GPIO 32 | scope |
 | PE11 | IGN2 | ← GPIO 33 | scope |
 | PE13 | IGN3 | — | sem entrada livre no ESP32: use o osciloscópio |
-| PE15 | IGN4 | — | sem entrada livre no ESP32: use o osciloscópio |
-| PE0 | INJ1 | ← GPIO 27 | scope |
-| PE2 | INJ2 | ← GPIO 14 | scope |
-| PE4 | INJ3 | ← GPIO 12 | scope |
-| PE6 | INJ4 | ← GPIO 13 | scope |
+| PE14 | IGN4 | — | sem entrada livre no ESP32: use o osciloscópio |
+| PA5 | INJ1 | ← GPIO 27 | scope |
+| PB3 | INJ2 | ← GPIO 14 | scope |
+| PB10 | INJ3 | ← GPIO 12 | scope |
+| PC4 | INJ4 | ← GPIO 13 | scope |
 | PA9 / PA10 | USART1 TX / RX | — | opcional: adaptador USB-serial, 115200 8N1 |
 | USB-C | USB CDC | — | transporte principal do dashboard |
 | GND | GND | GND | **obrigatório**, comum a tudo |
@@ -239,7 +239,7 @@ exatamente 57 dentes entre gaps.
    em 10,0° APMS, sem correções nem knock (`src/engine/ign_calc.cpp:76`).
 2. Gerador a 1000, 3000 e 6000 RPM, com sincronismo `FULL` e `seq`.
 3. Osciloscópio: CH1 = CKP (PA0), CH2 = CMP (PA1), CH3 = IGN1 (PE9),
-   CH4 = IGN3 (PE13). Repita com IGN2 (PE11) e IGN4 (PE15).
+   CH4 = IGN3 (PE13). Repita com IGN2 (PE11) e IGN4 (PE14).
 
 A faísca é a **borda de descida** da saída IGN (fim do dwell). Com offset 0, a
 faísca de cada cilindro cai em `PMS − avanço` (`src/engine/ecu_sched_angle.cpp:113`).
@@ -273,13 +273,13 @@ Desligue o modo lâmpada ao terminar (ele também cai no reset).
 1. Aba **Outputs**: arme o teste (o dashboard manda o keepalive enquanto estiver
    armado). Dispare INJ1 com 1000 µs, 5000 µs e 20000 µs (o máximo é
    30000 µs, `src/engine/output_test.cpp:98`).
-2. Meça a largura do pulso em PE0. Repita em INJ2–4.
+2. Meça a largura do pulso em PA5 (INJ1). Repita em INJ2–4.
 
 **Passa:** largura = valor pedido, ±2 µs.
 
 **Parte B — em funcionamento:**
 1. Gerador a 3000 RPM, `MAP 60`, sincronismo `FULL` e `seq`.
-2. Compare a largura em PE0 com o `pw` do dashboard ou do script (resolução
+2. Compare a largura em PA5 (INJ1) com o `pw` do dashboard ou do script (resolução
    0,1 ms).
 
 **Passa:** uma abertura por injetor a cada 720°, uma a cada cilindro, na ordem
@@ -366,6 +366,18 @@ fixado ainda: o objetivo é registrar os números por RPM. Um burn de calibraç�
 e o religa no fim (`docs/errata_stm32h562.md`); o último byte do `k` (`icache_on`) deve voltar a 1 depois do burn.
 Se ficar em 0, o religar falhou: pare e investigue antes de seguir.
 
+### T7b2 — Saídas por output compare (`tools/isr_diag.py --oc`)
+
+Padrão do build: comparador ligado (`EMS_OUT_HW_OC_IGN=1`, `EMS_OUT_HW_OC_INJ=1`). A imagem de linha de base do A/B (BSRR
+nos mesmos pinos) é `EXTRA_CFLAGS="-DEMS_OUT_HW_OC_IGN=0 -DEMS_OUT_HW_OC_INJ=0"`; só ignição por hardware é `-DEMS_OUT_HW_OC_INJ=0`
+(os branches `oc-modo-sw-bsrr` e `oc-modo-so-ign` trazem esses dois modos como padrão). Plano em
+`docs/output_compare_plan.md`). O comando `'o'` devolve 129 bytes: o mapa de canais que estão de fato no comparador
+(bit por `ECU_CH_*`) e, por canal, `armed` (bordas entregues ao timer), `miss` (borda armada que o pino não tomou),
+`skip` (PREARM que caiu para o software: canal ocupado ou antecedência curta; pulso de injeção menor que 100 µs cai aqui
+por construção) e `orphan` (saída em HIGH sem arm de software, solta pela retaguarda do SysTick). `'l'` zera.
+Uma corrida de A/B só vale se o canal aparecer como `HW`, `armed` subir e `skip/armed` ficar pequeno; `miss` e
+`orphan` devem ficar em 0. Medida em bancada: ainda não feita.
+
 ### T7c — Tempo mascarado pelas seções críticas (`tools/isr_diag.py --cs`)
 
 Mede quanto tempo cada `CriticalSectionGuard` mantém as interrupções mascaradas (PRIMASK). Enquanto ele roda, um
@@ -398,9 +410,9 @@ nem injetores (`CLAUDE.md`): as saídas são só GPIO, nada energizado.
 
 - **Estimulador `tools/stm32_bench` (já na bancada).** O scope dele carimba CKP/CMP com o instante exato do compare do TIM5
   e IGN/INJ por EXTI, tudo na mesma base de 1 MHz (1 µs de resolução: ±0,5 µs = 0,025° a 8500 rpm). Mede IGN1–4 e INJ1–4.
-  Ligações da seção 3 (PE9/11/13/15 → PC0..PC3 do gerador). O jitter do EXTI não está medido: faça a calibração abaixo antes.
+  Ligações da seção 3 (PE9/11/13/14 → PC0..PC3 do gerador). O jitter do EXTI não está medido: faça a calibração abaixo antes.
 - **Analisador lógico externo** de 8 canais, ≥ 50 MS/s, captura contínua em disco, limiar 1,65 V, GND curto comum. Canais:
-  CH0 = CKP (PA0), CH1–CH4 = IGN1–IGN4 (PE9, PE11, PE13, PE15). Exporte as bordas no mesmo formato de linha do scope
+  CH0 = CKP (PA0), CH1–CH4 = IGN1–IGN4 (PE9, PE11, PE13, PE14). Exporte as bordas no mesmo formato de linha do scope
   (`<t µs> µs  CH<n> <NOME> RISE|FALL`) para usar o mesmo script. Use esta opção se a calibração abaixo der jitter > 3 µs.
 
 Pinos do `BOARD=vgt6` (`src/hal/out_pins.h`, seção 3).
@@ -477,6 +489,27 @@ log sintético; o formato real do scope (`main.cpp`, `process_events`) foi lido,
 **Registro.** Anote rpm, avanço, dashboard ligado ou não, tamanho da amostra, e os números por saída no
 `docs/bench_report_template.md` (linha de latência e jitter das saídas). Não há limite de aprovação fixado: o objetivo é
 registrar os números e decidir com eles se o rebuild do gap, a seção crítica ou a arquitetura (TIM2) merecem mudança.
+Medida em bancada: ainda não feita.
+
+### T7e — Dispersão da largura dos pulsos de injeção (`tools/ign_jitter.py --pw`)
+
+Mede o que o T4 não vê: a cauda da largura do pulso quando uma borda de INJ colide com a ISR do CKP (sobretudo
+a do gap). É a medida que decide se a INJ por output compare entra no `main` (`docs/output_compare_plan.md`).
+Mesmo material e ligações do T7d (entradas INJ do scope do estimulador nos pinos de INJ da seção 3).
+
+1. Calibração do scope como no T7d. Só leia o resultado se `(max − min)` der ≤ 1 µs; acima disso o jitter do
+   EXTI esconde o efeito (poucos µs) e é preciso o analisador lógico externo.
+2. Gerador a 3000 e 6000 RPM, sincronismo `FULL` + `seq`, `MAP` fixo (o `pw` do dashboard tem de ficar
+   constante durante a captura). ≥ 5 min por ponto.
+3. Captura e análise, uma vez por imagem (IGN/INJ = 0/0, 1/0 e 1/1, mesmos pinos):
+
+       python3 -I tools/ign_jitter.py --port /dev/ttyACM1 --seconds 300 --save /tmp/inj_3000.log --pw <pw em µs> --csv /tmp/inj.csv --label inj_on
+
+   Sem o valor (`--pw` sozinho) a referência é a mediana de cada canal: só dispersão, sem o erro absoluto.
+4. Para as imagens com o comparador, leia `python3 -I tools/isr_diag.py --oc` no fim: a corrida só vale com o
+   canal em `HW`, `armed` subindo, `skip/armed` pequeno e `miss` = `orphan` = 0.
+
+Registre p99 e máximo de |largura medida − comandada| por INJ. Critério para o `main` e leitura: plano citado acima.
 Medida em bancada: ainda não feita.
 
 ### T8 — Teste de saídas

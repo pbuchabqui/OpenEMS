@@ -72,6 +72,7 @@ int main() { return 0; }
 #include "hal/can.h"
 #include "hal/flash.h"
 #include "hal/out_pins.h"
+#include "hal/out_oc.h"
 #include "hal/flex_fuel.h"
 #include "hal/ac_request.h"
 #include "hal/timer.h"
@@ -353,6 +354,13 @@ static void openems_init() noexcept {
 
     // 2a) Scheduler unificado (re-asserts pin safe + clears event queue)
     ::ECU_Hardware_Init();
+    // 2b) INJ/IGN por output compare de hardware (EMS_OUT_HW_OC_IGN/INJ; padrão OEM). Depois do
+    // tim5_ic_init (o offset é medido contra o TIM5, e ele zera o CCER/DIER do TIM2) e do
+    // ECU_Hardware_Init (pinos já LOW em GPIO). Nenhum caminho posterior volta os pinos a GPIO:
+    // out_pins_hw_init/ecu_sched_outputs_safe_early só rodam no boot, antes daqui.
+    if (system_clock_ok()) {
+        (void)ems::hal::out_oc_hw_init();
+    }
     ::ecu_sched_set_presync_inj_auto(1u);  // auto-select SIMULTANEOUS/SEMI_SEQUENTIAL by cranking
     ::ecu_sched_set_inj_inhibit_mask(0x0Fu);
     ::ecu_sched_set_inj_pw_ticks(0u);

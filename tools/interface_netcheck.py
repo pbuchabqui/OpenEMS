@@ -22,7 +22,7 @@ NETS = os.path.join(ROOT, "docs", "hw", "interface_vgt6_nets.md")
 
 # nomes de doc que a carrier deixa sem conexao de proposito
 NC_NAMES = {"USB_DM", "USB_DP", "SWDIO", "SWCLK", "NRST", "KNOCK_MCU"}
-NC_PINS = {"PC8", "PC9", "PC10", "PC11", "PC12", "PD2", "PA8", "PB11", "PA13", "PA14", "VB", "PC13", "PE3", "PA5"}
+NC_PINS = {"PC8", "PC9", "PC10", "PC11", "PC12", "PD2", "PA8", "PB11", "PA13", "PA14", "VB", "PC13", "PE3", "PA7"}  # PA7 = KNOCK_MCU (DNP); PA5 é a INJ1 no VGT6
 
 
 def header_maps():

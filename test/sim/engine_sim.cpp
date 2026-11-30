@@ -11,6 +11,7 @@
 #include "engine/ecu_sched.h"
 #include "engine/engine_config.h"
 #include "hal/out_pins.h"
+#include "hal/out_oc.h"
 #include "hal/host/tim5_host.h"
 
 namespace sim {
@@ -29,6 +30,8 @@ uint64_t g_t0 = 0;
 void advance(uint64_t to)
 {
     if (to <= g_now) { return; }
+    // Comparadores de saída (modelo do host): as bordas armadas até `to` acontecem antes do CC3.
+    ems::hal::out_oc_host::advance(static_cast<uint32_t>(g_now), static_cast<uint32_t>(to));
     const uint32_t ccr3 = ems_test_tim5_ccr3;
     const int32_t d_old = static_cast<int32_t>(ccr3 - static_cast<uint32_t>(g_now));
     const int32_t d_new = static_cast<int32_t>(ccr3 - static_cast<uint32_t>(to));
@@ -38,6 +41,17 @@ void advance(uint64_t to)
 }
 
 uint8_t g_level[8];
+
+// Borda feita pelo comparador no tick armado (TIM5 de 32 bits → base de 64 bits da simulação).
+void oc_edge_hook(uint8_t ch, uint8_t high, uint32_t ts)
+{
+    if (ch >= 8U || g_level[ch] == high) { return; }
+    g_level[ch] = high;
+    const uint64_t t64 = g_now + static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(ts - static_cast<uint32_t>(g_now))));
+    if (g_log != nullptr) {
+        g_log->push_back(PinEdge{ch, high, static_cast<double>(t64 - g_t0) / kTickHz, 0.0});
+    }
+}
 
 void pin_hook(uint8_t ch, uint8_t high)
 {
@@ -192,6 +206,11 @@ Result run(const Config& cfg)
     for (uint8_t& lv : g_level) { lv = 0U; }
     g_log = &r.edges;
     ems::hal::out_pins_host::write_hook = &pin_hook;
+    if (cfg.hw_oc) {
+        ems::hal::out_oc_host::model_mask = 0xFFU;
+        (void)ems::hal::out_oc_hw_init();
+        ems::hal::out_oc_host::edge_hook = &oc_edge_hook;
+    }
     if (cfg.presync_inj_mode >= 0) {
         ecu_sched_set_presync_inj_mode(static_cast<uint8_t>(cfg.presync_inj_mode));
     }
@@ -269,6 +288,7 @@ Result run(const Config& cfg)
     }
 
     ems::hal::out_pins_host::write_hook = nullptr;
+    ems::hal::out_oc_host::reset();
     g_log = nullptr;
     ems::engine::cfg::g_eng_cfg.trigger_tooth0_engine_deg = saved_off;
     r.tim5_end = ems_test_tim5_cnt;

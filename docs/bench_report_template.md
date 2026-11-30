@@ -1,6 +1,6 @@
 # Relatório de bancada — WeAct H562 VGT6
 
-> **Status:** vigente · validado 2026-11-17 (doc-check + conferência pontual contra o código)
+> **Status:** vigente · validado 2026-11-30 (doc-check + conferência pontual contra o código)
 
 Copie este arquivo para `docs/bench_reports/AAAA-MM-DD.md` e preencha durante o ensaio. Roteiro e critérios: `docs/bench_test_manual.md`. Não ligue potência (sem bobina, injetor ou motor). Deixe em branco o que não foi medido, em vez de estimar.
 
@@ -64,7 +64,7 @@ Correções que não rodam no host e nunca foram medidas em silício. O ESP32 n�
 | PWM do VVT (`7645dec`) | Sem solenoide ligado: teste de saídas `T 0x30` canal 0 e 1 com 50 %; scope em PB6 e PB7 | Período ≈ 66,7 ms (15 Hz), duty 50 % (antes ~3,8 kHz) | |
 | Polaridade do TIM5 só quando muda (`a231ba1`) | 3000 RPM em `FULL`; pelo dash, alterar e restaurar um campo da página 0 (ex.: limite de rotação) 20 vezes com `bench_check.py` rodando | `bench_check` termina `OK`; `D[20]`, `D[23]`, `D[37]` e `D[38]` não mudam | |
 | Skip de dentes após parada (`21fe5a5`) | `ckp_skip_pulses_after_gap` = 3 (page0[71]); parar o gerador por **mais de 2 s** (timeout de stall no modo bancada) e religar; repetir 3 vezes | `D[45]` sobe 3 a cada religada; o sync volta a `FULL` | |
-| Pulso na troca presync ↔ sequencial (`77dd954`) | Durante o T5 (desligar e religar o CMP a 2000 RPM), scope em INJ1 (PE0) cobrindo a troca de modo | Nenhum pulso com ≈ ½ ou ≈ 2× a largura dos vizinhos (em semissequencial cada abertura tem metade do fluxo, mais um dead time) | |
+| Pulso na troca presync ↔ sequencial (`77dd954`) | Durante o T5 (desligar e religar o CMP a 2000 RPM), scope em INJ1 (PA5 no VGT6) cobrindo a troca de modo | Nenhum pulso com ≈ ½ ou ≈ 2× a largura dos vizinhos (em semissequencial cada abertura tem metade do fluxo, mais um dead time) | |
 | Errata do USB OUT (`a231ba1`) | `tools/hil_test/usb_stress.py` com escritas pelo envelope | Nenhuma resposta 0x82 (CRC) nem byte perdido | |
 | Falha de clock — **opcional** (`fd890f1`) | Só se der para desligar o HSE sem retrabalho na placa. Gerador a 3000 RPM | Bytes 70–73 (bordas CKP) ficam em 0; `T 0x01` (ENTER) responde NAK; `D[51] & 0x00080040` ≠ 0 (DiagCrit em combustível e faísca); INJ/IGN em LOW. UART e USB continuam respondendo (USART cai para HSI, USB usa HSI48): comunicação viva **não** indica que o teste falhou | |
 
@@ -120,10 +120,10 @@ IGN1 e IGN4 trocados? ☐ não ☐ sim (anexar CKP + CMP + IGN1). Modo lâmpada 
 
 | Injetor | Pino | Pedido (µs) | Medido (µs) | Erro (µs) |
 |---|---|---|---|---|
-| INJ1 | PE0 | 1000 / 5000 / 20000 | | |
-| INJ2 | PE2 | 1000 / 5000 / 20000 | | |
-| INJ3 | PE4 | 1000 / 5000 / 20000 | | |
-| INJ4 | PE6 | 1000 / 5000 / 20000 | | |
+| INJ1 | PA5 | 1000 / 5000 / 20000 | | |
+| INJ2 | PB3 | 1000 / 5000 / 20000 | | |
+| INJ3 | PB10 | 1000 / 5000 / 20000 | | |
+| INJ4 | PC4 | 1000 / 5000 / 20000 | | |
 
 **Parte B (3000 RPM, MAP 60, `FULL` + `seq`; passa com ±0,1 ms):**
 

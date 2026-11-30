@@ -34,6 +34,7 @@
 #ifndef EMS_HOST_TEST
 
 #include "hal/adc.h"
+#include "hal/board_pinout.h"
 #include "hal/regs.h"
 #include "hal/system.h"
 #include "hal/critical_section.h"
@@ -90,6 +91,18 @@ static volatile bool     g_adc_dma_rearm_pending = false;
 static constexpr uint32_t kAdcRetryBackoffMs = 1000u;
 static volatile uint32_t g_adc_retry_last_ms = 0u;
 
+// ── Canais que mudam por package (INJ/IGN têm prioridade de pino, docs/hw/pinout.md) ─────
+// VGT6: PA5 e PC4 são INJ1/INJ4 (TIM2_CH1/CH4) → KNOCK em PA7 (ADC1_INP7) e FUEL_PRESS em PA6
+// (ADC2_INP3). RGT6: KNOCK em PA5 (INP19) e FUEL_PRESS em PC4 (INP4), como antes.
+#if EMS_BOARD_IS_VGT6
+static constexpr uint32_t kKnockInp = 7u;   // PA7
+static constexpr uint32_t kFuelInp  = 3u;   // PA6
+static_assert(kKnockInp == 7u && kFuelInp == 3u, "VGT6: KNOCK=PA7/INP7, FUEL=PA6/INP3 (PA5/PC4 são INJ)");
+#else
+static constexpr uint32_t kKnockInp = 19u;  // PA5
+static constexpr uint32_t kFuelInp  = 4u;   // PC4
+#endif
+
 // ── Sequência de conversão ADC1 (8 canais em sequência) ─────────────────────
 // SQR1: L[3:0] = 7 (8 conversões - 1), SQ1-SQ4 nos bits [10:6],[16:12],[22:18],[28:24]
 // SQ1=INP15(MAP/PA3), SQ3=INP18(TPS/PA4) — canais REAIS do H562 (DS14258). Os demais
@@ -97,9 +110,9 @@ static volatile uint32_t g_adc_retry_last_ms = 0u;
 // (INP4/5/8/9/10 = PC4/PB1/PC5/PB0/PC0) só para não converter canal inexistente.
 static constexpr uint32_t kAdc1Sqr1 = (7u << 0)    // L = 7 (8 conv)
                                      | (15u << 6)   // SQ1 = INP15 (MAP, PA3)
-                                     | (19u << 12)  // SQ2 = INP19 (KNOCK, PA5)
+                                     | (kKnockInp << 12)  // SQ2 = KNOCK (VGT6 INP7/PA7, RGT6 INP19/PA5)
                                      | (18u << 18)  // SQ3 = INP18 (TPS, PA4)
-                                     | (19u << 24); // SQ4 = INP19 (KNOCK, dup placeholder)
+                                     | (kKnockInp << 24); // SQ4 = KNOCK (dup placeholder)
 static constexpr uint32_t kAdc1Sqr2 = (10u << 0)   // SQ5 = INP10 (APP1, PC0)
                                      | (12u << 6)   // SQ6 = INP12 (APP2, PC2)
                                      | (14u << 12)  // SQ7 = INP14 (ETB_TPS1, PA2)
@@ -110,7 +123,7 @@ static constexpr uint32_t kAdc1Sqr2 = (10u << 0)   // SQ5 = INP10 (APP1, PC0)
 static constexpr uint32_t kAdc2Sqr1 = (4u << 0)    // L = 4 (5 conv)
                                      | (9u << 6)    // SQ1 = INP9 (CLT, PB0)
                                      | (5u << 12)   // SQ2 = INP5 (IAT, PB1)
-                                     | (4u << 18)   // SQ3 = INP4 (FUEL_PRESS, PC4)
+                                     | (kFuelInp << 18)   // SQ3 = FUEL_PRESS (VGT6 INP3/PA6, RGT6 INP4/PC4)
                                      | (11u << 24); // SQ4 = INP11 (OIL, PC1)
 static constexpr uint32_t kAdc2Sqr2 = (13u << 0);   // SQ5 = INP13 (VBATT, PC3)
 
@@ -267,7 +280,13 @@ void adc_init() noexcept {
     gpio_set_analog(&GPIOA_MODER, 2u);
     gpio_set_analog(&GPIOA_MODER, 3u);
     gpio_set_analog(&GPIOA_MODER, 4u);
-    gpio_set_analog(&GPIOA_MODER, 5u);
+#if EMS_BOARD_IS_VGT6
+    // VGT6: PA5 é a INJ1 (TIM2_CH1) — nunca analógico aqui (adc_init também roda em runtime).
+    gpio_set_analog(&GPIOA_MODER, 6u);  // FUEL_PRESS (ADC2_INP3)
+    gpio_set_analog(&GPIOA_MODER, 7u);  // KNOCK (ADC1_INP7)
+#else
+    gpio_set_analog(&GPIOA_MODER, 5u);  // KNOCK (ADC1_INP19)
+#endif
     gpio_set_analog(&GPIOB_MODER, 0u);  // INP9: APP1 (ADC1) / CLT (ADC2, bancada)
     gpio_set_analog(&GPIOB_MODER, 1u);  // INP5: APP2 (ADC1) / IAT (ADC2, bancada)
     // PC0=APP1, PC1=OIL, PC2=APP2, PC3=VBATT, PC4=FUEL, PC5=ETB_TPS2
@@ -277,7 +296,9 @@ void adc_init() noexcept {
     gpio_set_analog(gpioc_moder, 1u);  // PC1 = OIL_PRESS (INP11, ADC2)
     gpio_set_analog(gpioc_moder, 2u);  // PC2 = APP2 (INP12)
     gpio_set_analog(gpioc_moder, 3u);  // PC3 = VBATT (INP13, divisor 0..18V)
-    gpio_set_analog(gpioc_moder, 4u);  // PC4 = FUEL_PRESS (INP4, ADC2)
+#if !EMS_BOARD_IS_VGT6
+    gpio_set_analog(gpioc_moder, 4u);  // PC4 = FUEL_PRESS (INP4, ADC2); no VGT6 é a INJ4 (TIM2_CH4)
+#endif
     gpio_set_analog(gpioc_moder, 5u);  // PC5 = ETB_TPS2 (INP8, ADC1 only)
 
     // ── 3. Clock ADC: HCLK/4 = 62.5 MHz, síncrono ao trigger de timer ───
@@ -304,6 +325,10 @@ ADC1_SMPR2 = (kSmpr << ((10-10)*3))   // IN10 (APP1, PC0)
            | (kSmpr << ((18-10)*3))   // IN18 (TPS, PA4)
            | (kSmpr << ((19-10)*3));  // IN19 (KNOCK, PA5)
 
+    // Single-ended explícito (DIFSEL só é gravável com ADEN=0, aqui): o PA5 é INN18 (negativo do TPS)
+    // e o PA7 é INN3 (negativo do FUEL no VGT6); modo diferencial poria um pino de INJ/KNOCK no negativo.
+    ADC1_DIFSEL = 0u;
+
     // Sequência de conversão ADC1
     ADC1_SQR1 = kAdc1Sqr1;
     ADC1_SQR2 = kAdc1Sqr2;
@@ -323,12 +348,13 @@ ADC1_SMPR2 = (kSmpr << ((10-10)*3))   // IN10 (APP1, PC0)
     adc_prepare_for_config(ADC2_CR);
 
     // SMPR1 cobre INP0-INP9. SMPR2 cobre INP10+.
-    ADC2_SMPR1 = (kSmpr << (4u * 3u))   // INP4  (FUEL, PC4)
+    ADC2_SMPR1 = (kSmpr << (kFuelInp * 3u))   // FUEL (VGT6 INP3/PA6, RGT6 INP4/PC4)
                | (kSmpr << (5u * 3u))   // INP5  (IAT, PB1)
                | (kSmpr << (9u * 3u));  // INP9  (CLT, PB0)
     ADC2_SMPR2 = (kSmpr << ((11-10)*3u))   // INP11 (OIL, PC1)
                | (kSmpr << ((13-10)*3u));  // INP13 (VBATT, PC3)
 
+    STM32_REG32(ADC2_BASE + ADC_DIFSEL_OFF) = 0u;   // ADC2 single-ended (ver ADC1_DIFSEL)
     ADC2_SQR1 = kAdc2Sqr1;
     ADC2_SQR2 = kAdc2Sqr2;
 

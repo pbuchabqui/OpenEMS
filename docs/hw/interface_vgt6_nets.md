@@ -1,6 +1,6 @@
 # Placa de interface VGT6 — nets e conectores
 
-> **Status:** vigente · validado 2026-11-23 (contra `src/hal/out_pins.h`, `src/hal/etb_driver.cpp`, `src/hal/sd.cpp`, `docs/hw/pinout.md` e o esquemático `hardware/interface_vgt6/`; `tools/interface_netcheck.py` confere os pinos de P1/P2)
+> **Status:** vigente · validado 2026-11-30 (INJ/IGN no mapa do output compare — INJ PA5/PB3/PB10/PC4, IGN4 PE14, ARM PE15, FUEL PA6, KNOCK PA7 — ainda não refletidos no esquemático `hardware/interface_vgt6/`: o `tools/interface_netcheck.py` acusa esses pinos até o KiCad ser atualizado; contra `src/hal/out_pins.h`, `src/hal/etb_driver.cpp`, `src/hal/sd.cpp`, `docs/hw/pinout.md` e o esquemático `hardware/interface_vgt6/`; `tools/interface_netcheck.py` confere os pinos de P1/P2)
 
 Lista de nets e de conectores da carrier descrita em `interface_vgt6.md` (o porquê de cada bloco vive lá). O esquemático KiCad em `hardware/interface_vgt6/` é a implementação; este documento é a especificação que o `tools/interface_netcheck.py` confronta com a netlist. A numeração de P1/P2 vem de `weact_h562_schematic.md` e ainda precisa ser conferida na peça física. O slot SD fica na WeAct e não aparece na carrier (PC8..PC12 e PD2 sem uso).
 
@@ -31,16 +31,16 @@ Não existe net chamada `GND`.
 
 | Net MCU | Pino | Buffer (entrada → saída) | Net no conector | Observação |
 |---|---|---|---|---|
-| `INJ1_MCU` | PE0 | 74AHCT125 #1 → `INJ1_G` → 220 Ω (e diodo + 47 Ω via `INJ1_GD`, só ligar) → `INJ1_GG` | `INJ1_CON` (dreno do MOSFET) | pull-down 10 kΩ em entrada e gate |
-| `INJ2_MCU` | PE2 | #1 | `INJ2_CON` | |
-| `INJ3_MCU` | PE4 | #1 | `INJ3_CON` | |
-| `INJ4_MCU` | PE6 | #1 | `INJ4_CON` | |
+| `INJ1_MCU` | PA5 | 74AHCT125 #1 → `INJ1_G` → 220 Ω (e diodo + 47 Ω via `INJ1_GD`, só ligar) → `INJ1_GG` | `INJ1_CON` (dreno do MOSFET) | pull-down 10 kΩ em entrada e gate |
+| `INJ2_MCU` | PB3 | #1 | `INJ2_CON` | TIM2_CH2 (AF1) |
+| `INJ3_MCU` | PB10 | #1 | `INJ3_CON` | TIM2_CH3 (AF1) |
+| `INJ4_MCU` | PC4 | #1 | `INJ4_CON` | TIM2_CH4 (AF1). INJ1 = TIM2_CH1 (PA5) |
 | `IGN1_MCU` | PE9 | 74AHCT125 #2 → `IGN1_G` → 33 Ω | `IGN1_CON` (5 V) | 10 kΩ para PGND, TVS SMF6.0A no conector |
 | `IGN2_MCU` | PE11 | #2 | `IGN2_CON` | |
 | `IGN3_MCU` | PE13 | #2 | `IGN3_CON` | |
-| `IGN4_MCU` | PE15 | #2 | `IGN4_CON` | |
+| `IGN4_MCU` | PE14 | #2 | `IGN4_CON` | TIM1_CH4 (AF1). Era PE15, que em AF1 é TIM1_BKIN |
 | `OE_N` | — | `OE#` dos três 74AHCT125 | — | pull-up 10 kΩ para `+5V`; chave ARM para `SGND`; LED |
-| `ARM_SENSE` | PE14 | divisor 100 k / 150 k de `OE_N` | — | firmware não usa hoje; `PE3` fica reserva |
+| `ARM_SENSE` | PE15 | divisor 100 k / 150 k de `OE_N` | — | firmware não usa hoje; `PE3` fica reserva |
 
 ### 2.2 ETB
 
@@ -89,11 +89,11 @@ O 74AHCT125 #3 usa o mesmo `OE_N`: sem ARM, a ponte vai a *coast*. A quarta unid
 | `APP2_MCU` | PC2 | `APP2_SIG` | divisor + RC (39 nF) |
 | `CLT_MCU` | PB0 | `CLT_SIG` | pull-up 2,49 kΩ para `+3V3`, 1 kΩ + 100 nF |
 | `IAT_MCU` | PB1 | `IAT_SIG` | idem |
-| `FUEL_MCU` | PC4 | `FUEL_SIG` | divisor + RC (220 nF) |
+| `FUEL_MCU` | PA6 | `FUEL_SIG` | divisor + RC (220 nF); ADC2_INP3 |
 | `OIL_MCU` | PC1 | `OIL_SIG` | divisor + RC (220 nF) |
 | `VBATT_MCU` | PC3 | `VBAT_PROT` | 100 k / 22 k, 1 kΩ, 100 nF |
 
-`KNOCK_MCU` (PA5) fica NC no header (DNP). Todo canal analógico tem clamp BAT54S para `SGND` e `+3V3`.
+`KNOCK_MCU` (PA7, ADC1_INP7) fica NC no header (DNP). Todo canal analógico tem clamp BAT54S para `SGND` e `+3V3`.
 
 ### 2.6 Comunicação e depuração
 

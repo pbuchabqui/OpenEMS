@@ -3,7 +3,7 @@
  * @brief Cartão SD pelo SDMMC1 (STM32H562VGT6): 4 bits, polling, IDMA de buffer único.
  *
  * Pinos (AF12): PC8..PC11 = D0..D3, PC12 = CK, PD2 = CMD. Na RGT6 PC8..PC11 são
- * IGN3/4 e INJ3/4, então este arquivo só entra na VGT6 (INJ/IGN na GPIOE).
+ * IGN3/4 e INJ3/4, então este arquivo só entra na VGT6 (INJ em PA5/PB3/PB10/PC4, IGN em PE*).
  *
  * Clock do kernel: PLL1Q = 62,5 MHz (o mesmo do FDCAN; SDMMC1SEL reset = PLL1Q).
  * SDMMC_CK = 62,5 MHz / (2 * CLKDIV): 395 kHz na identificação, 15,6 MHz nos dados
